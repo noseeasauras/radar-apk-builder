@@ -1,4 +1,4 @@
-# Private JDX Labs APK Builder (radar, My Sports Scores, GameDay Sports, Chat Smartly)
+# Private JDX Labs APK Builder (radar, My Sports Scores, GameDay Sports, Chat Smartly, Accurate Weather, Harley's PWS)
 
 This repository contains only the build workflow. It does not contain the radar app source code.
 
@@ -39,4 +39,12 @@ Workflow **Build private GameDay Sports native APK**: same recipe as My Sports S
 
 Workflow **Build private Chat Smartly native APK**: builds `mobile/` from the private `noseeasauras/chat-smartly` repo (default ref `main`), signs with `android/signing/chatsmartly.keystore`, requires the location permission and no microphone, and publishes `ChatSmartlyNative.apk` to that repo's `android-apk-native` branch. Version code is 1000 plus this workflow's run number, because the installed app came from the private repo's run 9 and Android refuses a lower version code. Token: `CHATSMARTLY_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN`.
 
-The one fine-grained token behind `RADAR_REPO_TOKEN` should list `radar`, `scores`, `realtimesportsnews` and `chat-smartly`, each with Contents: Read and write.
+## Accurate Weather and Harley's PWS native APKs (added Dec 6 2026)
+
+Both build from the private `noseeasauras/blendedforecast` repo: **Build private Accurate Weather native APK** from branch `native-app`, folder `native/` (publishes `AccurateWeatherNative.apk` to `android-apk-native`), and **Build private Harley's PWS native APK** from branch `native-app-pws`, folder `native-pws/` (publishes `HarleysPWSNative.apk` to `android-apk-native-pws`). Both keep their location permission. Tokens: `ACCURATEWEATHER_REPO_TOKEN` / `HARLEYSPWS_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN`.
+
+## Version codes
+
+Every template-app build here (My Sports Scores, GameDay, Accurate Weather, Harley's PWS) uses versionCodeBase + 1000 + this workflow's run number, and Chat Smartly uses 1000 + run number, so a builder APK always installs over APKs that were built earlier in the private repos. Build APKs here from now on: an APK built again in a private repo would have a lower version code and Android would refuse it.
+
+The one fine-grained token behind `RADAR_REPO_TOKEN` should list `radar`, `scores`, `realtimesportsnews`, `chat-smartly` and `blendedforecast`, each with Contents: Read and write.

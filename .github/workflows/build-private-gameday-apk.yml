@@ -5,6 +5,8 @@ name: Build private GameDay Sports native APK
 # Same recipe as the template's android-native.yml (signed with the app's EXISTING keystore so it
 # installs over the hybrid app), but every command's output stays on the temporary runner: the
 # public log shows only pass or fail per step. No source, keystore, password or APK ever lands here.
+# Version code: versionCodeBase + 1000 + this workflow's run number, so builds here always install
+# over APKs built earlier in the private repo (those used versionCodeBase + small run numbers).
 # Manual only: Actions, Build private GameDay Sports native APK, Run workflow.
 
 on:
@@ -31,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - name: Check out private GameDay source
+      - name: Check out private GameDay Sports source
         uses: actions/checkout@v4
         with:
           repository: noseeasauras/realtimesportsnews
@@ -77,8 +79,8 @@ jobs:
       - name: Generate the Android project
         working-directory: ${{ env.APP_DIR }}
         shell: bash
-        env: { JDX_VERSION_CODE: "${{ github.run_number }}" }
         run: |
+          export JDX_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
           if ! npx expo prebuild --platform android --no-install --clean > "$RUNNER_TEMP/prebuild.log" 2>&1; then
             echo "Build stopped: Android project generation failed. Private build logs were withheld."; exit 1; fi
           M=android/app/src/main/AndroidManifest.xml
@@ -87,8 +89,8 @@ jobs:
           done
           if grep -q 'android.permission.RECORD_AUDIO"' $M && ! grep -q 'RECORD_AUDIO" tools:node="remove"' $M; then
             echo "Build stopped: microphone permission present."; exit 1; fi
-          if grep -q 'ACCESS_FINE_LOCATION"' $M && ! grep -q 'ACCESS_FINE_LOCATION" tools:node="remove"' $M; then
-            echo "Build stopped: location permission present."; exit 1; fi
+          if [ "$(node -p "require('./jdx.app.json').location === true")" != "true" ] && grep -q 'ACCESS_FINE_LOCATION"' $M && ! grep -q 'ACCESS_FINE_LOCATION" tools:node="remove"' $M; then
+            echo "Build stopped: location permission present but this app has location switched off."; exit 1; fi
           grep -q "jdxRelease" android/app/build.gradle || { echo "Build stopped: release signing not wired."; exit 1; }
           grep -q "applicationId '$APP_PACKAGE'\|applicationId \"$APP_PACKAGE\"" android/app/build.gradle || { echo "Build stopped: wrong package ID."; exit 1; }
           echo "Android project generated; permissions, signing and package ID checked."
@@ -96,8 +98,8 @@ jobs:
       - name: Build the signed release APK
         working-directory: ${{ env.APP_DIR }}/android
         shell: bash
-        env: { JDX_VERSION_CODE: "${{ github.run_number }}" }
         run: |
+          export JDX_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
           KS="$GITHUB_WORKSPACE/private-source/$APP_KEYSTORE"
           PASS="$(cat "$(dirname "$KS")/keystore-password.txt" 2>/dev/null)"
           [ -n "$PASS" ] || { echo "Build stopped: keystore password file not found in the private repo."; exit 1; }
@@ -116,8 +118,9 @@ jobs:
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           "$BT/aapt" dump badging "$APK" 2>/dev/null | grep -q "package: name='$APP_PACKAGE'" || { echo "Build stopped: wrong package in the APK."; exit 1; }
           "$BT/aapt" dump permissions "$APK" > "$RUNNER_TEMP/perms.txt" 2>&1
-          if grep -q "RECORD_AUDIO\|ACCESS_FINE_LOCATION\|ACCESS_COARSE_LOCATION" "$RUNNER_TEMP/perms.txt"; then
-            echo "Build stopped: the APK asks for location or microphone."; exit 1; fi
+          if grep -q "RECORD_AUDIO" "$RUNNER_TEMP/perms.txt"; then echo "Build stopped: the APK asks for the microphone."; exit 1; fi
+          if [ "$(node -p "require('./$APP_DIR/jdx.app.json').location === true")" != "true" ] && grep -q "ACCESS_FINE_LOCATION\|ACCESS_COARSE_LOCATION" "$RUNNER_TEMP/perms.txt"; then
+            echo "Build stopped: the APK asks for location but this app has location switched off."; exit 1; fi
           unzip -l "$APK" | grep -q 'assets/index.android.bundle' || { echo "Build stopped: the APK is missing its JavaScript bundle."; exit 1; }
           "$BT/apksigner" verify "$APK" > /dev/null 2>&1 || { echo "Build stopped: APK signature does not verify."; exit 1; }
           A=$("$BT/apksigner" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest:/{print $NF; exit}' | tr -d ': ' | tr a-z A-Z)
@@ -150,4 +153,4 @@ jobs:
           git add . && git commit -q -m "Native APK from $SHA"
           if ! git push -q -f "$R" "$APP_APKBRANCH" > /dev/null 2>&1; then
             echo "Build stopped: could not publish to the private repo (check the token's access to noseeasauras/realtimesportsnews)."; exit 1; fi
-          echo "APK published to the $APP_APKBRANCH branch of the private GameDay repo."
+          echo "APK published to the $APP_APKBRANCH branch of the private realtimesportsnews repo."
