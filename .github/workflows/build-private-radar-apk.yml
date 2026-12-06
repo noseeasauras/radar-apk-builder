@@ -73,21 +73,25 @@ jobs:
           fi
           echo "Android project generation passed."
 
-      - name: Build standalone ARM64 preview APK
+      - name: Build standalone ARM64 preview APK with embedded JavaScript
         working-directory: private-source/native-v2/android
         shell: bash
         run: |
-          if ! ./gradlew --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a :app:assembleDebugOptimized > "$RUNNER_TEMP/gradle-build.log" 2>&1; then
-            echo "Build stopped: Android compilation failed. Private build logs were withheld."
+          if ! ./gradlew --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a :app:assembleRelease > "$RUNNER_TEMP/gradle-build.log" 2>&1; then
+            echo "Build stopped: Android release compilation or JavaScript bundling failed. Private build logs were withheld."
             exit 1
           fi
-          APK_PATH="$(find app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          APK_PATH="$(find app/build/outputs/apk/release -type f -name '*.apk' | head -n 1)"
           if [ -z "$APK_PATH" ]; then
-            echo "Build stopped: Gradle completed but no APK was found."
+            echo "Build stopped: Gradle completed but no release APK was found."
+            exit 1
+          fi
+          if ! unzip -l "$APK_PATH" | grep -q 'assets/index.android.bundle'; then
+            echo "Build stopped: APK is missing the embedded React Native JavaScript bundle."
             exit 1
           fi
           cp "$APK_PATH" "$RUNNER_TEMP/MyMobileRadar-MapLibreV2-Preview.apk"
-          echo "Standalone ARM64 preview APK built successfully."
+          echo "Standalone ARM64 release preview APK built; embedded JavaScript bundle verified."
 
       - name: Publish APK to private radar prerelease
         env:
@@ -98,6 +102,6 @@ jobs:
           gh release create "$TAG" "$RUNNER_TEMP/MyMobileRadar-MapLibreV2-Preview.apk#My Mobile Radar MapLibre V2 Preview APK" \
             --repo noseeasauras/radar \
             --title "My Mobile Radar MapLibre V2 Preview" \
-            --notes "Automated ARM64 debug preview build from source ref: ${{ inputs.source_ref }}. This is a separate preview package and does not replace the installed production app." \
+            --notes "Standalone ARM64 release preview built from source ref: ${{ inputs.source_ref }}. The APK includes its JavaScript bundle and does not require Metro. This is a separate preview package and does not replace the installed production app." \
             --prerelease
           echo "APK uploaded to a private prerelease in noseeasauras/radar."
