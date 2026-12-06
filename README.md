@@ -43,6 +43,10 @@ Workflow **Build private Chat Smartly native APK**: builds `mobile/` from the pr
 
 Both build from the private `noseeasauras/blendedforecast` repo: **Build private Accurate Weather native APK** from branch `native-app`, folder `native/` (publishes `AccurateWeatherNative.apk` to `android-apk-native`), and **Build private Harley's PWS native APK** from branch `native-app-pws`, folder `native-pws/` (publishes `HarleysPWSNative.apk` to `android-apk-native-pws`). Both keep their location permission. Tokens: `ACCURATEWEATHER_REPO_TOKEN` / `HARLEYSPWS_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN`.
 
+## My Mobile Radar production APK (added Dec 6 2026)
+
+Workflow **Build private My Mobile Radar production APK** builds the REAL app (package `dev.pages.myradarsuite.twa`) from the private `noseeasauras/radar` repo, branch `native-app`, folder `native/`, frees disk space and adds swap first (the radar's native C code needs it), and publishes `MyRadarSuiteNative.apk` to the radar repo's `android-apk-native` branch. The older preview workflow only builds the separate MapLibre preview package.
+
 ## Version codes
 
 Every template-app build here (My Sports Scores, GameDay, Accurate Weather, Harley's PWS) uses versionCodeBase + 1000 + this workflow's run number, and Chat Smartly uses 1000 + run number, so a builder APK always installs over APKs that were built earlier in the private repos. Build APKs here from now on: an APK built again in a private repo would have a lower version code and Android would refuse it.
