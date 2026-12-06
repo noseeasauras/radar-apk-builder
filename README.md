@@ -1,4 +1,4 @@
-# Private Radar APK Builder
+# Private JDX Labs APK Builder (radar, My Sports Scores, GameDay Sports, Chat Smartly)
 
 This repository contains only the build workflow. It does not contain the radar app source code.
 
@@ -30,3 +30,13 @@ The resulting APK is published only as a prerelease asset in the private `noseea
 Workflow **Build private My Sports Scores native APK** builds the native Expo app from the private `noseeasauras/scores` repo (default ref `native-app`, folder `native/`). It signs with the app's existing keystore from the private repo, checks that the certificate matches the installed app's key, and publishes `MySportsScoresNative.apk` plus `BUILD.txt` to the private repo's `android-apk-native` branch. Nothing is uploaded here and every command's output is withheld from the public log.
 
 Token: it uses `SCORES_REPO_TOKEN` if that secret exists, otherwise `RADAR_REPO_TOKEN`. Either one needs **Contents: Read and write** on `noseeasauras/scores`. The simplest setup is to edit the existing fine-grained token and add `noseeasauras/scores` to its repository access.
+
+## GameDay Sports native APK (added Dec 6 2026)
+
+Workflow **Build private GameDay Sports native APK**: same recipe as My Sports Scores, from the private `noseeasauras/realtimesportsnews` repo (default ref `native-app`, folder `native/`), published to that repo's `android-apk-native` branch. Token: `GAMEDAY_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN`.
+
+## Chat Smartly native APK (added Dec 6 2026)
+
+Workflow **Build private Chat Smartly native APK**: builds `mobile/` from the private `noseeasauras/chat-smartly` repo (default ref `main`), signs with `android/signing/chatsmartly.keystore`, requires the location permission and no microphone, and publishes `ChatSmartlyNative.apk` to that repo's `android-apk-native` branch. Version code is 1000 plus this workflow's run number, because the installed app came from the private repo's run 9 and Android refuses a lower version code. Token: `CHATSMARTLY_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN`.
+
+The one fine-grained token behind `RADAR_REPO_TOKEN` should list `radar`, `scores`, `realtimesportsnews` and `chat-smartly`, each with Contents: Read and write.

@@ -1,0 +1,128 @@
+name: Build private Chat Smartly native APK
+
+# Dec 6 2026 (Jonathan): builds the native Chat Smartly app (mobile/, Expo + React Native) from the
+# PRIVATE noseeasauras/chat-smartly repo on this PUBLIC repo's free runners, so it uses no private
+# Actions minutes. Same steps as chat-smartly's own android-native.yml (signed with the existing
+# Chat Smartly keystore so it installs over the current app), but every command's output stays on the
+# temporary runner: the public log shows only pass or fail per step. No source, keystore, password or
+# APK ever lands here.
+# Version code: the installed native app came from the private repo's run 9, and this workflow's run
+# numbers start at 1, so builds here use 1000 + run number to always install as an upgrade.
+# Manual only: Actions, Build private Chat Smartly native APK, Run workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private chat-smartly repository branch or commit
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-chatsmartly-native-build
+  cancel-in-progress: false
+
+jobs:
+  android-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out private Chat Smartly source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install and typecheck
+        working-directory: private-source/mobile
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          if ! npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
+            echo "Build stopped: dependency installation failed. Private build logs were withheld."; exit 1; fi
+          if ! npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then
+            echo "Build stopped: TypeScript validation failed. Private build logs were withheld."; exit 1; fi
+          echo "Install and TypeScript passed."
+
+      - name: Generate the Android project
+        working-directory: private-source/mobile
+        shell: bash
+        run: |
+          export CS_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
+          if ! npx expo prebuild --platform android --no-install --clean > "$RUNNER_TEMP/prebuild.log" 2>&1; then
+            echo "Build stopped: Android project generation failed. Private build logs were withheld."; exit 1; fi
+          M=android/app/src/main/AndroidManifest.xml
+          for p in ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION; do
+            grep -q "android.permission.$p" $M || { echo "Build stopped: location permission missing."; exit 1; }
+          done
+          if grep -q 'android.permission.RECORD_AUDIO"' $M && ! grep -q 'RECORD_AUDIO" tools:node="remove"' $M; then
+            echo "Build stopped: microphone permission present."; exit 1; fi
+          grep -q "jdxRelease" android/app/build.gradle || { echo "Build stopped: release signing not wired."; exit 1; }
+          echo "Android project generated; permissions and signing checked."
+
+      - name: Build the signed release APK
+        working-directory: private-source/mobile/android
+        shell: bash
+        run: |
+          export CS_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
+          KS="$GITHUB_WORKSPACE/private-source/android/signing/chatsmartly.keystore"
+          PASS="$(cat "$GITHUB_WORKSPACE/private-source/android/signing/keystore-password.txt" 2>/dev/null)"
+          [ -n "$PASS" ] || { echo "Build stopped: keystore password file not found in the private repo."; exit 1; }
+          echo "::add-mask::$PASS"
+          export CS_KEYSTORE_FILE="$KS" CS_KEYSTORE_PASSWORD="$PASS" CS_KEY_ALIAS=chatsmartly CS_KEY_PASSWORD="$PASS"
+          chmod +x gradlew
+          if ! ./gradlew --no-daemon --max-workers=2 assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a > "$RUNNER_TEMP/gradle.log" 2>&1; then
+            echo "Build stopped: Android release build failed. Private build logs were withheld."; exit 1; fi
+          echo "Signed release APK built."
+
+      - name: Verify signature, bundle and permissions
+        shell: bash
+        run: |
+          APK=$(ls private-source/mobile/android/app/build/outputs/apk/release/app-release*.apk 2>/dev/null | grep -v unsigned | head -1)
+          [ -n "$APK" ] || { echo "Build stopped: no signed APK found."; exit 1; }
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          "$BT/aapt" dump permissions "$APK" > "$RUNNER_TEMP/perms.txt" 2>&1
+          grep -q ACCESS_FINE_LOCATION "$RUNNER_TEMP/perms.txt" || { echo "Build stopped: location permission missing from the APK."; exit 1; }
+          if grep -q RECORD_AUDIO "$RUNNER_TEMP/perms.txt"; then echo "Build stopped: microphone permission present."; exit 1; fi
+          unzip -l "$APK" | grep -q 'assets/index.android.bundle' || { echo "Build stopped: the APK is missing its JavaScript bundle."; exit 1; }
+          "$BT/apksigner" verify "$APK" > /dev/null 2>&1 || { echo "Build stopped: APK signature does not verify."; exit 1; }
+          A=$("$BT/apksigner" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest:/{print $NF; exit}' | tr -d ': ' | tr a-z A-Z)
+          PASS="$(cat private-source/android/signing/keystore-password.txt)"
+          E=$(keytool -list -v -keystore private-source/android/signing/chatsmartly.keystore -alias chatsmartly -storepass "$PASS" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)
+          [ -n "$A" ] && [ "$A" = "$E" ] || { echo "Build stopped: signing certificate does not match the installed app's key."; exit 1; }
+          cp "$APK" "$RUNNER_TEMP/ChatSmartlyNative.apk"
+          echo "Signature (matches the original key, installs over the current app), bundle and permissions verified."
+
+      - name: Publish the APK to the private repo
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+        run: |
+          SHA=$(git -C private-source rev-parse --short=12 HEAD)
+          mkdir "$RUNNER_TEMP/pub" && cd "$RUNNER_TEMP/pub"
+          cp "$RUNNER_TEMP/ChatSmartlyNative.apk" .
+          echo "Native build $SHA (Expo, public builder run ${GITHUB_RUN_NUMBER}, version code $((1000 + GITHUB_RUN_NUMBER))), $(date -u +%FT%TZ)" > BUILD.txt
+          git init -q -b android-apk-native
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git add . && git commit -q -m "Native APK from $SHA"
+          if ! git push -q -f "https://x-access-token:${TOKEN}@github.com/noseeasauras/chat-smartly.git" android-apk-native > /dev/null 2>&1; then
+            echo "Build stopped: could not publish to the private repo (check the token's access to noseeasauras/chat-smartly)."; exit 1; fi
+          echo "APK published to the android-apk-native branch of the private Chat Smartly repo."
