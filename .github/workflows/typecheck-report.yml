@@ -40,12 +40,25 @@ jobs:
         run: |
           OUT="$GITHUB_WORKSPACE/builder/typecheck-report/results.txt"
           if [ ! -d private-source/native-v2 ]; then
-            printf 'CHECKOUT_FAILED maplibre-v2
-' > "$OUT"
+            echo "CHECKOUT_FAILED maplibre-v2" > "$OUT"
             exit 0
           fi
           cd private-source/native-v2
-          echo 'HALF1 REACHED' > "$OUT"
+          if [ ! -f jdx.app.json ]; then
+            echo "NO_APP_DIR maplibre-v2" > "$OUT"
+            exit 0
+          fi
+          if ! npm install --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
+            echo "INSTALL_FAILED maplibre-v2" > "$OUT"
+            exit 0
+          fi
+          if npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then
+            echo "PASS maplibre-v2" > "$OUT"
+          else
+            { echo "FAIL maplibre-v2"
+              grep -oE "^[^ ]+ - error TS[0-9]+" "$RUNNER_TEMP/tsc.log" | sort -u | head -80
+            } > "$OUT"
+          fi
       - name: Commit report
         if: always()
         working-directory: builder
