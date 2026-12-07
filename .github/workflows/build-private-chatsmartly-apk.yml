@@ -44,12 +44,29 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          # Dec 7 2026 (speed pass): npm's own download cache between runs (free on public runners).
+          cache: npm
+          cache-dependency-path: private-source/mobile/package-lock.json
 
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
+
+      # Dec 7 2026 (speed pass): Gradle's dependency and wrapper caches between runs, so Maven
+      # artifacts are not re-downloaded on every build. Free on public runners; roughly halves
+      # the Gradle portion of the build. setup-java's own gradle cache cannot be used here:
+      # the Android project only exists after expo prebuild, so the key is the mobile lock file.
+      - name: Cache Gradle downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: chatsmartly-${{ runner.os }}-gradle-${{ hashFiles('private-source/mobile/package-lock.json') }}
+          restore-keys: |
+            chatsmartly-${{ runner.os }}-gradle-
 
       - name: Install and typecheck
         working-directory: private-source/mobile
