@@ -197,4 +197,50 @@ if (bestIdx >= 0 && bestMax > 0) {
   };
 }
 
+
+// --- global freezing-rain scan (v2): find real ice, then verify unit conversion ---
+const icePoints = [
+  [47.56,-52.71],[44.65,-63.57],[46.81,-71.21],[45.42,-75.70],[49.90,-97.14],[50.45,-104.62],
+  [53.55,-113.49],[51.05,-114.07],[45.78,-108.50],[41.14,-104.82],[35.19,-101.83],[33.58,-101.86],
+  [34.74,-92.29],[36.16,-86.78],[38.04,-84.50],[38.35,-81.63],[40.44,-79.99],[43.05,-76.15],
+  [64.15,-21.94],[59.91,10.75],[59.33,18.07],[60.17,24.94],[55.75,37.62],[50.45,30.52],
+  [53.90,27.57],[52.23,21.01],[44.43,26.10],[41.01,28.98],[35.69,51.39],[43.24,76.89],
+  [55.03,82.92],[45.80,126.53],[43.06,141.35],[40.82,140.74],[37.57,126.98],[47.89,106.91],
+  [-43.53,172.64],[-45.87,170.50],[-53.16,-70.91],[-41.13,-71.31],[47.37,8.54],[48.14,11.58],
+  [45.46,9.19],[46.05,14.51],[45.81,15.98],[44.79,20.45],[49.84,-97.13],[50.45,-104.61]
+];
+const scanUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + icePoints.map(p => p[0].toFixed(2)).join(",") +
+  "&longitude=" + icePoints.map(p => p[1].toFixed(2)).join(",") +
+  "&hourly=freezing_rain&forecast_days=10&timeformat=unixtime&models=gfs_seamless";
+const scan = await tryFetch(scanUrl);
+const scanLocs = Array.isArray(scan.json) ? scan.json : [scan.json];
+let best = -1, bestVal = 0, icy = 0;
+scanLocs.forEach((loc, i) => {
+  const max = Math.max(0, ...(loc?.hourly?.freezing_rain || []).map(Number).filter(Number.isFinite));
+  if (max > 0) icy++;
+  if (max > bestVal) { bestVal = max; best = i; }
+});
+out.freezingRainScan2 = { status: scan.status, pointsWithIce: icy + "/" + icePoints.length, bestMaxMm: bestVal };
+if (best >= 0 && bestVal > 0) {
+  const lat = icePoints[best][0].toFixed(2), lon = icePoints[best][1].toFixed(2);
+  const withInch = await tryFetch("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon +
+    "&hourly=freezing_rain&forecast_days=10&timeformat=unixtime&precipitation_unit=inch&models=gfs_seamless");
+  const withMm = await tryFetch("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon +
+    "&hourly=freezing_rain&forecast_days=10&timeformat=unixtime&models=gfs_seamless");
+  const inchMax = Math.max(0, ...(withInch.json?.hourly?.freezing_rain || []).map(Number).filter(Number.isFinite));
+  const mmMax = Math.max(0, ...(withMm.json?.hourly?.freezing_rain || []).map(Number).filter(Number.isFinite));
+  out.freezingRainUnits2 = {
+    location: [lat, lon].join(","), maxWithInchParam: inchMax, maxWithMmDefault: mmMax,
+    ratioInchOverMm: mmMax > 0 ? inchMax / mmMax : null,
+    conclusion: mmMax > 0 ? (inchMax / mmMax < 0.5 ? "freezing_rain IS converted to inches by precipitation_unit (app /25.4 would be a double-conversion bug)" : "freezing_rain is NOT converted by precipitation_unit (app /25.4 is correct)") : "no signal"
+  };
+  out.freezingRainByModel = {};
+  for (const model of MODELS) {
+    const r = await tryFetch("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon +
+      "&hourly=freezing_rain&forecast_days=" + model.days + "&timeformat=unixtime&precipitation_unit=inch&models=" + model.key);
+    const max = Math.max(0, ...(r.json?.hourly?.freezing_rain || []).map(Number).filter(Number.isFinite));
+    out.freezingRainByModel[model.label] = { status: r.status, maxInch: max, error: r.json?.error ? (r.json.error + ": " + (r.json.reason || "")) : null };
+  }
+}
+
 console.log(JSON.stringify(out, null, 1));
