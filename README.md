@@ -11,6 +11,12 @@ This repository contains only the build workflow. It does not contain the radar 
 
 The workflow does not upload source code or APK files to this public repository. Build command output is kept on the temporary runner and is not printed to public Actions logs; the public log reports only step-level success or failure.
 
+## My Mobile Radar MapLibre V2 preview — canonical workflow
+
+For V2 preview APKs, use **Build private radar preview APK** (`.github/workflows/build-private-radar-apk.yml`) from this repository's `main` branch. Set `source_ref` to `maplibre-v2` unless an explicitly approved commit is being tested. This workflow checks out the private `noseeasauras/radar` repository, builds only `native-v2/`, and publishes `MyMobileRadar-MapLibreV2-Preview.apk` to a prerelease in the private radar repository. The public repository contains build workflows only; it must not contain radar application source, credentials, tokens or signing material. The private source repository must remain private.
+
+Do not use the private radar repository's own `maplibre-v2-preview.yml` workflow for APK builds. The public builder's branch is `main`; the checked-out application source branch is `maplibre-v2`.
+
 ## Required repository secret
 
 Create a fine-grained personal access token restricted to the private `noseeasauras/radar` repository. Grant repository **Contents: Read and write** permission. Add the token to this repository's Actions secrets with the exact name:
