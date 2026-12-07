@@ -56,7 +56,7 @@ jobs:
             echo "PASS maplibre-v2" > "$OUT"
           else
             { echo "FAIL maplibre-v2"
-              grep -oE "^[^ ]+ - error TS[0-9]+" "$RUNNER_TEMP/tsc.log" | sort -u | head -80
+              awk -F': error ' '/: error TS/ { print $1, substr($2, 1, index($2, ":") - 1) }' "$RUNNER_TEMP/tsc.log" | sort -u | head -80
             } > "$OUT"
           fi
       - name: Commit report
