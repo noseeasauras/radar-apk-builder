@@ -1,10 +1,5 @@
 name: Typecheck report
 
-# Dec 7 2026: runs the same TypeScript validation as the private radar V2 OTA
-# workflow against the private source and commits ONLY the error locations
-# (file, line, column, TS error code) so a failed validation can be located and
-# fixed. No source text, no error messages, no keys and no bundle ever land in
-# this public repo, matching the OTA workflow's privacy rules.
 on:
   push:
     paths:
@@ -17,56 +12,11 @@ permissions:
 jobs:
   report:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
-      - name: Check out private radar source
-        uses: actions/checkout@v4
-        with:
-          repository: noseeasauras/radar
-          ref: maplibre-v2
-          token: ${{ secrets.RADAR_REPO_TOKEN }}
-          path: private-source
-          persist-credentials: false
-        continue-on-error: true
-      - name: Check out this repository
-        uses: actions/checkout@v4
-        with:
-          path: builder
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Typecheck and record error locations
-        shell: bash
-        run: |
-          OUT="$GITHUB_WORKSPACE/builder/typecheck-report/results.txt"
-          if [ ! -d private-source/native-v2 ]; then
-            printf 'CHECKOUT_FAILED maplibre-v2
-' > "$OUT"
-            exit 0
-          fi
-          cd private-source/native-v2
-          if [ ! -f jdx.app.json ]; then
-            printf 'NO_APP_DIR maplibre-v2
-' > "$OUT"
-            exit 0
-          fi
-          if ! npm install --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
-            printf 'INSTALL_FAILED maplibre-v2
-' > "$OUT"
-            exit 0
-          fi
-          if npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then
-            printf 'PASS maplibre-v2
-' > "$OUT"
-          else
-            { printf 'FAIL maplibre-v2
-'
-              grep -E "error TS[0-9]+" "$RUNNER_TEMP/tsc.log" | sed -E "s/^([^ ]+) - error (TS[0-9]+):.*$/\1 \2/" | sort -u | head -80
-            } > "$OUT"
-          fi
-      - name: Commit report
-        if: always()
-        working-directory: builder
+      - uses: actions/checkout@v4
+      - name: Record status
+        run: echo 'PROBE ok' > typecheck-report/results.txt
+      - name: Commit results
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
