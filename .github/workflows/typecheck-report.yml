@@ -6,13 +6,6 @@ name: Typecheck report
 # fixed. No source text, no error messages, no keys and no bundle ever land in
 # this public repo, matching the OTA workflow's privacy rules.
 on:
-  workflow_dispatch:
-    inputs:
-      source_ref:
-        description: Private radar repository branch or commit
-        required: true
-        default: maplibre-v2
-        type: string
   push:
     paths:
       - ".github/workflows/typecheck-report.yml"
@@ -20,10 +13,6 @@ on:
 
 permissions:
   contents: write
-
-concurrency:
-  group: radar-v2-typecheck-report
-  cancel-in-progress: false
 
 jobs:
   report:
@@ -34,10 +23,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: noseeasauras/radar
-          ref: ${{ github.event.inputs.source_ref || 'maplibre-v2' }}
+          ref: maplibre-v2
           token: ${{ secrets.RADAR_REPO_TOKEN }}
           path: private-source
           persist-credentials: false
+        continue-on-error: true
       - name: Check out this repository
         uses: actions/checkout@v4
         with:
@@ -46,27 +36,34 @@ jobs:
         with:
           node-version: 22
       - name: Typecheck and record error locations
-        working-directory: private-source/native-v2
         shell: bash
         run: |
-          STATUS="NO_APP_DIR"
-          if [ -f jdx.app.json ]; then
-            STATUS="INSTALL_FAILED"
-            if npm install --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
-              if npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then
-                STATUS="PASS"
-              else
-                STATUS="FAIL"
-              fi
-            fi
-          fi
           OUT="$GITHUB_WORKSPACE/builder/typecheck-report/results.txt"
-          { printf '%s %s
-' "$STATUS" "${{ github.event.inputs.source_ref || 'maplibre-v2' }}";
-            if [ "$STATUS" = "FAIL" ] && [ -f "$RUNNER_TEMP/tsc.log" ]; then
+          if [ ! -d private-source/native-v2 ]; then
+            printf 'CHECKOUT_FAILED maplibre-v2
+' > "$OUT"
+            exit 0
+          fi
+          cd private-source/native-v2
+          if [ ! -f jdx.app.json ]; then
+            printf 'NO_APP_DIR maplibre-v2
+' > "$OUT"
+            exit 0
+          fi
+          if ! npm install --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
+            printf 'INSTALL_FAILED maplibre-v2
+' > "$OUT"
+            exit 0
+          fi
+          if npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then
+            printf 'PASS maplibre-v2
+' > "$OUT"
+          else
+            { printf 'FAIL maplibre-v2
+'
               grep -E "error TS[0-9]+" "$RUNNER_TEMP/tsc.log" | sed -E "s/^([^ ]+) - error (TS[0-9]+):.*$/\1 \2/" | sort -u | head -80
-            fi
-          } > "$OUT"
+            } > "$OUT"
+          fi
       - name: Commit report
         if: always()
         working-directory: builder
