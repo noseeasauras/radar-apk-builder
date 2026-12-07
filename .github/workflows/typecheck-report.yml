@@ -28,13 +28,13 @@ concurrency:
 jobs:
   report:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out private radar source
         uses: actions/checkout@v4
         with:
           repository: noseeasauras/radar
-          ref: ${{ inputs.source_ref || 'maplibre-v2' }}
+          ref: ${{ github.event.inputs.source_ref || 'maplibre-v2' }}
           token: ${{ secrets.RADAR_REPO_TOKEN }}
           path: private-source
           persist-credentials: false
@@ -49,17 +49,26 @@ jobs:
         working-directory: private-source/native-v2
         shell: bash
         run: |
-          [ -f jdx.app.json ] || { echo "no native app folder"; exit 1; }
-          npm install --no-audit --no-fund > /dev/null 2>&1 || { echo "install failed"; exit 1; }
-          if npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then
-            printf 'PASS %s
-' "${{ inputs.source_ref || 'maplibre-v2' }}" > "$GITHUB_WORKSPACE/builder/typecheck-report/results.txt"
-          else
-            { printf 'FAIL %s
-' "${{ inputs.source_ref || 'maplibre-v2' }}";
-              grep -E "error TS[0-9]+" "$RUNNER_TEMP/tsc.log" | sed -E "s/^([^ ]+) - error (TS[0-9]+):.*$/\1 \2/" | sort -u; } > "$GITHUB_WORKSPACE/builder/typecheck-report/results.txt"
+          STATUS="NO_APP_DIR"
+          if [ -f jdx.app.json ]; then
+            STATUS="INSTALL_FAILED"
+            if npm install --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
+              if npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then
+                STATUS="PASS"
+              else
+                STATUS="FAIL"
+              fi
+            fi
           fi
+          OUT="$GITHUB_WORKSPACE/builder/typecheck-report/results.txt"
+          { printf '%s %s
+' "$STATUS" "${{ github.event.inputs.source_ref || 'maplibre-v2' }}";
+            if [ "$STATUS" = "FAIL" ] && [ -f "$RUNNER_TEMP/tsc.log" ]; then
+              grep -E "error TS[0-9]+" "$RUNNER_TEMP/tsc.log" | sed -E "s/^([^ ]+) - error (TS[0-9]+):.*$/\1 \2/" | sort -u | head -80
+            fi
+          } > "$OUT"
       - name: Commit report
+        if: always()
         working-directory: builder
         run: |
           git config user.name "github-actions[bot]"
