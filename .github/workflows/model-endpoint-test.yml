@@ -1,0 +1,28 @@
+name: Model endpoint test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/model-endpoint-test.yml"
+      - "model-endpoint-test/**"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run model endpoint tests
+        run: node model-endpoint-test/test.mjs > model-endpoint-test/results.json
+      - name: Commit results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add model-endpoint-test/results.json
+          git diff --cached --quiet || (git commit -m "Model endpoint test results" && git push)
