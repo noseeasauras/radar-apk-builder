@@ -58,3 +58,7 @@ Workflow **Build private My Mobile Radar production APK** builds the REAL app (p
 Every template-app build here (My Sports Scores, GameDay, Accurate Weather, Harley's PWS) uses versionCodeBase + 1000 + this workflow's run number, and Chat Smartly uses 1000 + run number, so a builder APK always installs over APKs that were built earlier in the private repos. Build APKs here from now on: an APK built again in a private repo would have a lower version code and Android would refuse it.
 
 The one fine-grained token behind `RADAR_REPO_TOKEN` should list `radar`, `scores`, `realtimesportsnews`, `chat-smartly` and `blendedforecast`, each with Contents: Read and write.
+
+## Harley's PWS over-the-air update (added Dec 7 2026)
+
+Workflow **Publish private Harley's PWS over-the-air update** sends JavaScript-only updates for the native Harley's PWS app from the private `noseeasauras/blendedforecast` repo (default ref `native-app-pws`, folder `native-pws/`): typecheck, preflight (stops if a native change needs a new APK), expo export, then deploys the `harleyspws-updates` Cloudflare Worker with the key from the private repo's `private/CLOUDFLARE-KEYS.md` and checks the new update is live. Output is withheld from the public log. On the phone: Menu, Update. Token: `HARLEYSPWS_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN`.
