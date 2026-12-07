@@ -7,9 +7,8 @@ const MODELS = [
   { id: "snowHrrr", key: "gfs_hrrr", label: "HRRR", days: 2 }
 ];
 const FIELD_SETS = [
-  "snowfall,rain,freezing_rain,ice_pellets,temperature_2m,wind_gusts_10m",
-  "snowfall,rain,freezing_rain,temperature_2m,wind_gusts_10m",
-  "snowfall,rain,temperature_2m,wind_gusts_10m"
+  "snowfall,rain,freezing_rain,temperature_2m,dew_point_2m,wind_speed_10m,wind_gusts_10m",
+  "snowfall,rain,temperature_2m,dew_point_2m,wind_speed_10m,wind_gusts_10m"
 ];
 const DOMAINS = ["ncep_gfs013","ncep_hrrr_conus","ncep_rrfs_conus","ecmwf_ifs025","ecmwf_aifs025_single","ncep_aigfs025"];
 const UA = "my-mobile-radar-v2/2.0 (+https://jdxlabs.us)";
@@ -92,6 +91,8 @@ for (const model of MODELS) {
     const stats = {};
     for (const [param, compute] of Object.entries({
       temp: h => h.temperature_2m?.[hour] == null ? null : Number(h.temperature_2m[hour]),
+      dew: h => h.dew_point_2m?.[hour] == null ? null : Number(h.dew_point_2m[hour]),
+      wind: h => h.wind_speed_10m?.[hour] == null ? null : Number(h.wind_speed_10m[hour]),
       rain24: h => sum(h.rain || [], hour - 23, hour),
       rain48: h => sum(h.rain || [], hour - 47, hour),
       frz24: h => h.freezing_rain ? sum(h.freezing_rain, hour - 23, hour) / 25.4 : null,
@@ -106,7 +107,7 @@ for (const model of MODELS) {
     parameterReport["frameHour" + hour] = stats;
   }
   const fields = {};
-  for (const field of ["temperature_2m","rain","snowfall","freezing_rain","ice_pellets","wind_gusts_10m"]) {
+  for (const field of ["temperature_2m","dew_point_2m","wind_speed_10m","rain","snowfall","freezing_rain","wind_gusts_10m"]) {
     let present = 0, cellsWithFinite = 0;
     for (const loc of locations) {
       const arr = loc?.hourly?.[field];
