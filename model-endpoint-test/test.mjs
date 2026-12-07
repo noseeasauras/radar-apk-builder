@@ -12,15 +12,23 @@ const FREEZING = new Set([56, 57, 66, 67]);
 const UA = "my-mobile-radar-v2/2.0 (+https://jdxlabs.us)";
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// A connection failure is retried and then recorded as status 0, so one bad
+// request does not lose the rest of the report.
 async function get(url) {
-  let res, json = null;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": UA } });
-    if (res.status !== 429) break;
-    await pause(65000);
+  let failure = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const res = await fetch(url, { headers: { Accept: "application/json", "User-Agent": UA }, signal: AbortSignal.timeout(45000) });
+      if (res.status === 429 && attempt < 3) { await pause(65000); continue; }
+      let json = null;
+      try { json = await res.json(); } catch {}
+      return { status: res.status, json };
+    } catch (error) {
+      failure = String(error?.cause?.code || error?.name || error);
+      await pause(15000);
+    }
   }
-  try { json = await res.json(); } catch {}
-  return { status: res.status, json };
+  return { status: 0, json: { error: true, reason: failure } };
 }
 
 function forecastUrl(points, fields, model) {
