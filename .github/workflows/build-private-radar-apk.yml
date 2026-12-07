@@ -67,6 +67,42 @@ jobs:
           fi
           echo "Dependency installation, TypeScript, unit tests, and Expo export passed."
 
+      - name: Record native fingerprint for future OTA updates
+        working-directory: private-source/native-v2
+        shell: bash
+        run: |
+          if [ ! -f jdx.app.json ]; then
+            echo "No jdx.app.json at this source ref; skipping the OTA fingerprint."
+            exit 0
+          fi
+          if ! npm run preflight:apk > "$RUNNER_TEMP/preflight-apk.log" 2>&1; then
+            echo "Build stopped: OTA preflight failed. Private build logs were withheld."
+            grep -E "^FAIL" "$RUNNER_TEMP/preflight-apk.log" || true
+            exit 1
+          fi
+          echo "Native fingerprint recorded for OTA preflight."
+
+      - name: Publish native fingerprint to the source branch
+        working-directory: private-source
+        env:
+          GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+        shell: bash
+        run: |
+          if [ "${{ inputs.source_ref }}" != "maplibre-v2" ] || [ ! -f native-v2/native.lock.json ]; then
+            echo "Skipping the fingerprint push (not the maplibre-v2 branch, or no lock file)."
+            exit 0
+          fi
+          if ! git -C native-v2 status --porcelain -- native.lock.json | grep -q .; then
+            echo "Native fingerprint unchanged; nothing to push."
+            exit 0
+          fi
+          git config user.name "radar-apk-builder"
+          git config user.email "actions@users.noreply.github.com"
+          git -C native-v2 add native.lock.json
+          git -C native-v2 commit -m "Record native fingerprint for OTA preflight (APK build)"
+          git -C native-v2 push "https://x-access-token:${GH_TOKEN}@github.com/noseeasauras/radar.git" "HEAD:maplibre-v2"
+          echo "Native fingerprint pushed to maplibre-v2."
+
       - name: Generate native Android project
         working-directory: private-source/native-v2
         shell: bash

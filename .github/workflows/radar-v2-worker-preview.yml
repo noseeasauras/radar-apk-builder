@@ -32,7 +32,7 @@ jobs:
       - name: Check out private radar source
         uses: actions/checkout@v4
         with:
-          repository: noseeeasauras/radar
+          repository: noseeasauras/radar
           ref: ${{ inputs.source_ref }}
           token: ${{ secrets.RADAR_REPO_TOKEN }}
           path: private-source
