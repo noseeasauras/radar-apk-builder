@@ -243,4 +243,13 @@ if (best >= 0 && bestVal > 0) {
   }
 }
 
+// --- hourly_units declaration check (resolves conversion question even with all-null data) ---
+const unitsProbe = {};
+for (const model of MODELS) {
+  const inchResp = await tryFetch("https://api.open-meteo.com/v1/forecast?latitude=36.200&longitude=-79.800&hourly=freezing_rain,rain,snowfall&forecast_days=1&timeformat=unixtime&precipitation_unit=inch&snowfall_unit=inch&models=" + model.key);
+  const mmResp2 = await tryFetch("https://api.open-meteo.com/v1/forecast?latitude=36.200&longitude=-79.800&hourly=freezing_rain,rain,snowfall&forecast_days=1&timeformat=unixtime&models=" + model.key);
+  unitsProbe[model.label] = { inchParam: inchResp.json?.hourly_units || null, mmDefault: mmResp2.json?.hourly_units || null };
+}
+out.hourlyUnitsCheck = unitsProbe;
+
 console.log(JSON.stringify(out, null, 1));
