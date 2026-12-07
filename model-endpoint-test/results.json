@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-07T20:32:44.972Z",
+ "generatedAt": "2026-12-07T20:34:32.249Z",
  "gridPoints": 96,
  "forecast": {
   "GFS": {
@@ -9,13 +9,13 @@
     {
      "fields": "snowfall,rain,freezing_rain,ice_pellets,temperature_2m,wind_gusts_10m",
      "status": 400,
-     "ms": 155,
+     "ms": 172,
      "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets"
     },
     {
      "fields": "snowfall,rain,freezing_rain,temperature_2m,wind_gusts_10m",
      "status": 200,
-     "ms": 178,
+     "ms": 98,
      "error": null
     }
    ],
@@ -185,13 +185,13 @@
     {
      "fields": "snowfall,rain,freezing_rain,ice_pellets,temperature_2m,wind_gusts_10m",
      "status": 400,
-     "ms": 12,
+     "ms": 21,
      "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets"
     },
     {
      "fields": "snowfall,rain,freezing_rain,temperature_2m,wind_gusts_10m",
      "status": 200,
-     "ms": 123,
+     "ms": 72,
      "error": null
     }
    ],
@@ -361,13 +361,13 @@
     {
      "fields": "snowfall,rain,freezing_rain,ice_pellets,temperature_2m,wind_gusts_10m",
      "status": 400,
-     "ms": 12,
+     "ms": 21,
      "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets"
     },
     {
      "fields": "snowfall,rain,freezing_rain,temperature_2m,wind_gusts_10m",
      "status": 200,
-     "ms": 113,
+     "ms": 73,
      "error": null
     }
    ],
@@ -537,13 +537,13 @@
     {
      "fields": "snowfall,rain,freezing_rain,ice_pellets,temperature_2m,wind_gusts_10m",
      "status": 400,
-     "ms": 11,
+     "ms": 20,
      "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets"
     },
     {
      "fields": "snowfall,rain,freezing_rain,temperature_2m,wind_gusts_10m",
      "status": 200,
-     "ms": 113,
+     "ms": 60,
      "error": null
     }
    ],
@@ -713,13 +713,13 @@
     {
      "fields": "snowfall,rain,freezing_rain,ice_pellets,temperature_2m,wind_gusts_10m",
      "status": 400,
-     "ms": 13,
+     "ms": 21,
      "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets"
     },
     {
      "fields": "snowfall,rain,freezing_rain,temperature_2m,wind_gusts_10m",
      "status": 200,
-     "ms": 79,
+     "ms": 46,
      "error": null
     }
    ],
@@ -966,6 +966,11 @@
  "freezingRainScan": {
   "status": 200,
   "locationsWithIce": 0,
+  "bestMaxMm": 0
+ },
+ "freezingRainScan2": {
+  "status": 200,
+  "pointsWithIce": "0/48",
   "bestMaxMm": 0
  }
 }
