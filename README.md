@@ -6,7 +6,7 @@ This repository contains only the build workflow. It does not contain the radar 
 
 1. Checks out the selected branch or commit from the private `noseeasauras/radar` repository.
 2. Installs dependencies and runs TypeScript, unit-test, and Expo export validation.
-3. Generates the Android project and builds the ARM64 debug preview APK.
+3. Generates the Android project and builds the standalone ARM64 release-variant preview APK with the JavaScript bundle embedded.
 4. Uploads the APK directly to a prerelease in the private radar repository.
 
 The workflow does not upload source code or APK files to this public repository. Build command output is kept on the temporary runner and is not printed to public Actions logs; the public log reports only step-level success or failure.
