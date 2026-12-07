@@ -1,0 +1,101 @@
+name: Restore private radar worker preview
+
+# Re-uploads the isolated, UNDEPLOYED Cloudflare Worker version that serves the
+# V2-only /api/l2/sweep-raw route, and smoke-tests it. This never touches the
+# production Worker, its routes, or its traffic. The version carries no
+# production vars, secrets, KV/service bindings, routes, assets, or cron.
+#
+# Source and Cloudflare credentials are read from the PRIVATE radar repository
+# at runtime. Nothing private is committed to this public repository.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private radar repository branch or commit with the worker source
+        required: true
+        default: maplibre-v2
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radar-v2-worker-preview
+  cancel-in-progress: true
+
+jobs:
+  upload-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out private radar source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeeasauras/radar
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Load Cloudflare keys from the private checkout only
+        working-directory: private-source
+        shell: bash
+        env:
+          S_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          S_ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          TOKEN="$S_TOKEN"; ACCT="$S_ACC"
+          if [ -z "$TOKEN" ] && [ -f private/CLOUDFLARE-KEYS.md ]; then
+            TOKEN=$(sed -n 's/^.*Token: *//p' private/CLOUDFLARE-KEYS.md | tr -d '\140')
+            ACCT=$(sed -n 's/^.*Account ID: *//p' private/CLOUDFLARE-KEYS.md | tr -d '\140')
+          fi
+          if [ -z "$TOKEN" ] && [ -f private/cloudflare-deploy.env ]; then
+            set -a; . private/cloudflare-deploy.env; set +a
+            TOKEN="$CLOUDFLARE_API_TOKEN"; ACCT="$CLOUDFLARE_ACCOUNT_ID"
+          fi
+          [ -n "$TOKEN" ] || { echo "FATAL: no Cloudflare token available"; exit 1; }
+          [ -n "$ACCT" ] || { echo "FATAL: no Cloudflare account ID available"; exit 1; }
+          echo "::add-mask::$TOKEN"
+          echo "CLOUDFLARE_API_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "CLOUDFLARE_ACCOUNT_ID=$ACCT" >> "$GITHUB_ENV"
+
+      - name: Upload undeployed V2 Worker version
+        working-directory: private-source
+        run: npx --yes wrangler@4 versions upload --config wrangler.v2-preview.jsonc --preview-alias maplibre-v2
+
+      - name: Smoke-test live radar endpoints on the version URL
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://maplibre-v2-radar.noseeasauras.workers.dev"
+          UA="my-mobile-radar-v2/2.0 (+https://jdxlabs.us)"
+          SINCE="$(node -e 'process.stdout.write(String(Date.now() - 35 * 60 * 1000))')"
+
+          curl --fail --silent --show-error --compressed -A "$UA" \
+            "$BASE/api/l2/latest?site=KRAX" -o /tmp/l2-latest.json
+          node -e 'const d=require("/tmp/l2-latest.json"); if(!Array.isArray(d.vols)||!d.vols.length) throw new Error("No KRAX volumes"); console.log("Level II latest volumes:", d.vols.length);'
+
+          curl --fail --silent --show-error --compressed -A "$UA" \
+            "$BASE/api/brain/mrms?prefix=CONUS%2FMergedReflectivityQComposite_00.50%2F&since=$SINCE" \
+            -o /tmp/mrms-list.json
+          node -e 'const d=require("/tmp/mrms-list.json"); if(!Array.isArray(d.keys)||!d.keys.length) throw new Error("No MRMS scans"); console.log("Recent MRMS scans:", d.keys.length);'
+
+          RAW_OK=0
+          while read -r VOL VT; do
+            if curl --fail --silent --show-error --compressed -A "$UA" \
+              "$BASE/api/l2/sweep-raw?site=KRAX&vol=$VOL&vt=$VT" -o /tmp/l2-raw.bin; then
+              L2_MAGIC="$(od -An -tc -N4 /tmp/l2-raw.bin | tr -d ' \n')"
+              if [ "$L2_MAGIC" = "L2R1" ]; then RAW_OK=1; break; fi
+            fi
+          done < <(node -e 'const d=require("/tmp/l2-latest.json"); for (const v of d.vols.slice().reverse()) console.log(v.vol+" "+v.vt);')
+          [ "$RAW_OK" = "1" ] || { echo "No usable raw KRAX Level II sweep returned L2R1"; exit 1; }
+          echo "Raw Level II sweep payload verified (L2R1)."
+
+          curl --fail --silent --show-error --compressed -A "$UA" "$BASE/api/brain/alerts" -o /tmp/nws-alerts.json
+          node -e 'const d=require("/tmp/nws-alerts.json"); const n=(d.alertsAll||[]).length+(d.winterAll||[]).length+(d.watchAll||[]).length+(d.pnsAll||[]).length; console.log("Alert feed verified:", n, "alerts");'
