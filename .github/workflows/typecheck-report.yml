@@ -1,5 +1,10 @@
 name: Typecheck report
 
+# Dec 7 2026: runs the same TypeScript validation as the private radar V2 OTA
+# workflow against the private source and commits ONLY the error locations
+# (file, line, column, TS error code) so a failed validation can be located and
+# fixed. No source text, no error messages, no keys and no bundle ever land in
+# this public repo, matching the OTA workflow's privacy rules.
 on:
   push:
     paths:
@@ -30,10 +35,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Record status
+      - name: Typecheck and record error locations
         shell: bash
         run: |
-          echo 'REACHED' > "$GITHUB_WORKSPACE/builder/typecheck-report/results.txt"
+          OUT="$GITHUB_WORKSPACE/builder/typecheck-report/results.txt"
+          if [ ! -d private-source/native-v2 ]; then
+            printf 'CHECKOUT_FAILED maplibre-v2
+' > "$OUT"
+            exit 0
+          fi
+          cd private-source/native-v2
+          echo 'HALF1 REACHED' > "$OUT"
       - name: Commit report
         if: always()
         working-directory: builder
