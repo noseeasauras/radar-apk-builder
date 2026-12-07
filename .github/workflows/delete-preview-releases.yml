@@ -17,15 +17,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "Listing preview releases to delete:"
-          gh release list --repo noseeeasauras/radar --limit 100 | grep "maplibre-v2-preview-" || echo "No preview releases found."
-          tags=$(gh release list --repo noseeeasauras/radar --limit 100 --json tagName --jq '.[].tagName' | grep "^maplibre-v2-preview-" || true)
+          echo "Token check:"
+          gh api repos/noseeasauras/radar --jq '.full_name'
+          tags=$(gh api "repos/noseeasauras/radar/releases?per_page=100" --jq '.[].tag_name' | grep "^maplibre-v2-preview-" || true)
+          count=$(echo "${tags}" | grep -c . || true)
+          echo "Preview releases found: ${count}"
           if [ -z "${tags}" ]; then
             echo "Nothing to delete."
             exit 0
           fi
           for tag in ${tags}; do
-            echo "Deleting release and tag: ${tag}"
-            gh release delete "${tag}" --repo noseeeasauras/radar --cleanup-tag --yes
+            id=$(gh api "repos/noseeasauras/radar/releases/tags/${tag}" --jq '.id')
+            echo "Deleting release and tag: ${tag} (id ${id})"
+            gh api -X DELETE "repos/noseeasauras/radar/releases/${id}"
+            gh api -X DELETE "repos/noseeasauras/radar/git/refs/tags/${tag}" || echo "Tag ref already gone for ${tag}"
           done
           echo "All preview releases and tags deleted."
