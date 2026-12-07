@@ -1,0 +1,68 @@
+name: Typecheck report
+
+# Dec 7 2026: runs the same TypeScript validation as the private radar V2 OTA
+# workflow against the private source and commits ONLY the error locations
+# (file, line, column, TS error code) so a failed validation can be located and
+# fixed. No source text, no error messages, no keys and no bundle ever land in
+# this public repo, matching the OTA workflow's privacy rules.
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private radar repository branch or commit
+        required: true
+        default: maplibre-v2
+        type: string
+  push:
+    paths:
+      - ".github/workflows/typecheck-report.yml"
+      - "typecheck-report/**"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: radar-v2-typecheck-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out private radar source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/radar
+          ref: ${{ inputs.source_ref || 'maplibre-v2' }}
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+      - name: Check out this repository
+        uses: actions/checkout@v4
+        with:
+          path: builder
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Typecheck and record error locations
+        working-directory: private-source/native-v2
+        shell: bash
+        run: |
+          [ -f jdx.app.json ] || { echo "no native app folder"; exit 1; }
+          npm install --no-audit --no-fund > /dev/null 2>&1 || { echo "install failed"; exit 1; }
+          if npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then
+            printf 'PASS %s
+' "${{ inputs.source_ref || 'maplibre-v2' }}" > "$GITHUB_WORKSPACE/builder/typecheck-report/results.txt"
+          else
+            { printf 'FAIL %s
+' "${{ inputs.source_ref || 'maplibre-v2' }}";
+              grep -E "error TS[0-9]+" "$RUNNER_TEMP/tsc.log" | sed -E "s/^([^ ]+) - error (TS[0-9]+):.*$/\1 \2/" | sort -u; } > "$GITHUB_WORKSPACE/builder/typecheck-report/results.txt"
+          fi
+      - name: Commit report
+        working-directory: builder
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add typecheck-report/results.txt
+          git diff --cached --quiet || (git commit -m "Radar v2 typecheck locations" && git push)
