@@ -12,11 +12,31 @@ permissions:
 jobs:
   report:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out private radar source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/radar
+          ref: maplibre-v2
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+        continue-on-error: true
+      - name: Check out this repository
+        uses: actions/checkout@v4
+        with:
+          path: builder
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Record status
-        run: echo 'PROBE ok' > typecheck-report/results.txt
-      - name: Commit results
+        shell: bash
+        run: |
+          echo 'REACHED' > "$GITHUB_WORKSPACE/builder/typecheck-report/results.txt"
+      - name: Commit report
+        if: always()
+        working-directory: builder
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
