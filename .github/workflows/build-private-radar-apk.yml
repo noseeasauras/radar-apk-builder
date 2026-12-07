@@ -54,7 +54,9 @@ jobs:
             exit 1
           fi
           if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
-            echo "Build stopped: unit tests failed. Private build logs were withheld."
+            echo "Build stopped: unit tests failed. Full private test logs remain withheld."
+            echo "Safe test summary (failed test names and aggregate counts only):"
+            grep -E '^(not ok [0-9]+ - |# (tests|pass|fail|cancelled|skipped|todo|duration_ms) )' "$RUNNER_TEMP/tests.log" || true
             exit 1
           fi
           if ! npm run export:android > "$RUNNER_TEMP/expo-export.log" 2>&1; then
