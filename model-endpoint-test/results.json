@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-07T20:30:51.980Z",
+ "generatedAt": "2026-12-07T20:32:44.972Z",
  "gridPoints": 96,
  "forecast": {
   "GFS": {
@@ -9,13 +9,13 @@
     {
      "fields": "snowfall,rain,freezing_rain,ice_pellets,temperature_2m,wind_gusts_10m",
      "status": 400,
-     "ms": 159,
+     "ms": 155,
      "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets"
     },
     {
      "fields": "snowfall,rain,freezing_rain,temperature_2m,wind_gusts_10m",
      "status": 200,
-     "ms": 181,
+     "ms": 178,
      "error": null
     }
    ],
@@ -185,13 +185,13 @@
     {
      "fields": "snowfall,rain,freezing_rain,ice_pellets,temperature_2m,wind_gusts_10m",
      "status": 400,
-     "ms": 18,
+     "ms": 12,
      "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets"
     },
     {
      "fields": "snowfall,rain,freezing_rain,temperature_2m,wind_gusts_10m",
      "status": 200,
-     "ms": 116,
+     "ms": 123,
      "error": null
     }
    ],
@@ -361,13 +361,13 @@
     {
      "fields": "snowfall,rain,freezing_rain,ice_pellets,temperature_2m,wind_gusts_10m",
      "status": 400,
-     "ms": 19,
+     "ms": 12,
      "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets"
     },
     {
      "fields": "snowfall,rain,freezing_rain,temperature_2m,wind_gusts_10m",
      "status": 200,
-     "ms": 117,
+     "ms": 113,
      "error": null
     }
    ],
@@ -537,13 +537,13 @@
     {
      "fields": "snowfall,rain,freezing_rain,ice_pellets,temperature_2m,wind_gusts_10m",
      "status": 400,
-     "ms": 18,
+     "ms": 11,
      "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets"
     },
     {
      "fields": "snowfall,rain,freezing_rain,temperature_2m,wind_gusts_10m",
      "status": 200,
-     "ms": 121,
+     "ms": 113,
      "error": null
     }
    ],
@@ -713,13 +713,13 @@
     {
      "fields": "snowfall,rain,freezing_rain,ice_pellets,temperature_2m,wind_gusts_10m",
      "status": 400,
-     "ms": 18,
+     "ms": 13,
      "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets"
     },
     {
      "fields": "snowfall,rain,freezing_rain,temperature_2m,wind_gusts_10m",
      "status": 200,
-     "ms": 96,
+     "ms": 79,
      "error": null
     }
    ],
@@ -935,5 +935,37 @@
   "freezingRainMaxMm": 0,
   "freezingRainRatioInchOverMm": null,
   "note": "ratio near 0.03937 means the unit parameter converts that field (values are inches); ratio near 1 means it does not convert (values stay mm)."
+ },
+ "icePelletsProbe": {
+  "GFS": {
+   "status": 400,
+   "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets",
+   "accepts": false
+  },
+  "ECMWF": {
+   "status": 400,
+   "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets",
+   "accepts": false
+  },
+  "AI ECMWF (AIFS)": {
+   "status": 400,
+   "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets",
+   "accepts": false
+  },
+  "AI GFS": {
+   "status": 400,
+   "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets",
+   "accepts": false
+  },
+  "HRRR": {
+   "status": 400,
+   "error": "true: Invalid value: Cannot initialize SurfacePressureAndHeightVariable<VariableAndPreviousDay, VariableOrSpread<ForecastPressureVariable>, ForecastHeightVariable> from invalid String value ice_pellets",
+   "accepts": false
+  }
+ },
+ "freezingRainScan": {
+  "status": 200,
+  "locationsWithIce": 0,
+  "bestMaxMm": 0
  }
 }
