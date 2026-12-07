@@ -51,6 +51,8 @@ jobs:
           fi
           if ! npm run typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1; then
             echo "Build stopped: TypeScript validation failed. Private build logs were withheld."
+            echo "Safe typecheck summary (file, location, error code, and message only):"
+            grep -E "error TS[0-9]+" "$RUNNER_TEMP/typecheck.log" || true
             exit 1
           fi
           if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
