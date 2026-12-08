@@ -62,7 +62,9 @@ jobs:
           if ! npx wrangler deploy src/worker-entry.js --name ai-studio > "$RUNNER_TEMP/deploy.log" 2>&1; then
             echo "Stopped: Cloudflare deploy failed. Private logs were withheld."; exit 1; fi
           echo "Worker deployed."
-          if ! npx wrangler secret list --name ai-studio 2>/dev/null | grep -q '"ENC_KEY"'; then
+          # never replace an existing key: stop if the list can't be read
+          LIST="$(npx wrangler secret list --name ai-studio 2>/dev/null)" || { echo "Stopped: could not list secrets."; exit 1; }
+          if ! grep -q '"ENC_KEY"' <<< "$LIST"; then
             if ! openssl rand -base64 32 | npx wrangler secret put ENC_KEY --name ai-studio > "$RUNNER_TEMP/secret.log" 2>&1; then
               echo "Stopped: could not create the encryption secret."; exit 1; fi
           fi
