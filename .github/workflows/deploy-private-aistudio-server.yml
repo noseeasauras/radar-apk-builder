@@ -1,0 +1,76 @@
+name: Deploy private AI Studio server
+
+# Deploys the Cloudflare Worker "ai-studio" from the PRIVATE noseeasauras/ai-studio repo.
+# This repo is PUBLIC: every command that touches private files keeps its output on the
+# temporary runner, so the log shows only pass or fail. No source or key lands here.
+# Manual only: Actions, Deploy private AI Studio server, Run workflow.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-aistudio-server-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out private AI Studio source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/ai-studio
+          ref: main
+          token: ${{ secrets.AISTUDIO_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install and check
+        working-directory: private-source
+        shell: bash
+        run: |
+          grep -q '"name": "ai-studio",' wrangler.jsonc || { echo "Stopped: this is not the ai-studio Worker."; exit 1; }
+          if grep -q '"name": "chatsmartly' wrangler.jsonc; then echo "Stopped: live app name found."; exit 1; fi
+          if ! npm i --no-audit --no-fund --onnxruntime-node-install-cuda=skip > "$RUNNER_TEMP/npm.log" 2>&1; then
+            echo "Stopped: dependency installation failed. Private logs were withheld."; exit 1; fi
+          if ! npm run build:capacitor-bridge > "$RUNNER_TEMP/bridge.log" 2>&1; then
+            echo "Stopped: bridge build failed. Private logs were withheld."; exit 1; fi
+          for f in public/app.js src/*.js; do
+            node --check "$f" > /dev/null 2>&1 || { echo "Stopped: a script has a syntax error."; exit 1; }
+          done
+          echo "Install and checks passed."
+
+      - name: Deploy the ai-studio Worker
+        working-directory: private-source
+        shell: bash
+        run: |
+          read_key() { grep -m1 "^$1=" private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          if ! npx wrangler deploy src/worker-entry.js --name ai-studio > "$RUNNER_TEMP/deploy.log" 2>&1; then
+            echo "Stopped: Cloudflare deploy failed. Private logs were withheld."; exit 1; fi
+          echo "Worker deployed."
+          if ! npx wrangler secret list --name ai-studio 2>/dev/null | grep -q '"ENC_KEY"'; then
+            if ! openssl rand -base64 32 | npx wrangler secret put ENC_KEY --name ai-studio > "$RUNNER_TEMP/secret.log" 2>&1; then
+              echo "Stopped: could not create the encryption secret."; exit 1; fi
+          fi
+          echo "Encryption secret is in place."
+
+      - name: Check it answers
+        shell: bash
+        run: |
+          sleep 15
+          curl -fsS -o /dev/null -w "page %{http_code}\n" https://ai-studio.noseeasauras.workers.dev/
+          curl -fsS -o /dev/null -w "sign-in check %{http_code}\n" https://ai-studio.noseeasauras.workers.dev/api/auth

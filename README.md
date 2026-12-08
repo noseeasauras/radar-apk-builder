@@ -62,3 +62,7 @@ The one fine-grained token behind `RADAR_REPO_TOKEN` should list `radar`, `score
 ## Harley's PWS over-the-air update (added Dec 7 2026)
 
 Workflow **Publish private Harley's PWS over-the-air update** sends JavaScript-only updates for the native Harley's PWS app from the private `noseeasauras/blendedforecast` repo (default ref `native-app-pws`, folder `native-pws/`): typecheck, preflight (stops if a native change needs a new APK), expo export, then deploys the `harleyspws-updates` Cloudflare Worker with the key from the private repo's `private/CLOUDFLARE-KEYS.md` and checks the new update is live. Output is withheld from the public log. On the phone: Menu, Update. Token: `HARLEYSPWS_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN`.
+
+## AI Studio server deploy (added Dec 8 2026)
+
+Workflow **Deploy private AI Studio server** deploys only the Cloudflare Worker `ai-studio` from the private `noseeasauras/ai-studio` repo. Manual only. It uses `AISTUDIO_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN` (read access is enough). Command output is withheld from the public log.
