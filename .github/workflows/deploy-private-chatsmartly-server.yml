@@ -1,0 +1,76 @@
+name: Deploy private Chat Smartly server
+
+# Deploys the LIVE Cloudflare Worker "chatsmartly" from the PRIVATE noseeasauras/chat-smartly repo
+# (main), because private Actions are blocked by billing. This repo is PUBLIC: command output stays
+# on the temporary runner. All tests run first; a failure stops the deploy. Secrets already on the
+# Worker are never touched. Manual only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-chatsmartly-server-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out private Chat Smartly source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: main
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install and check
+        working-directory: private-source
+        shell: bash
+        run: |
+          grep -q '"name": "chatsmartly",' wrangler.jsonc || { echo "Stopped: this is not the chatsmartly Worker."; exit 1; }
+          if ! npm i --no-audit --no-fund --onnxruntime-node-install-cuda=skip > "$RUNNER_TEMP/npm.log" 2>&1; then
+            echo "Stopped: dependency installation failed. Private logs were withheld."; exit 1; fi
+          if ! npm run build:capacitor-bridge > "$RUNNER_TEMP/bridge.log" 2>&1; then
+            echo "Stopped: bridge build failed. Private logs were withheld."; exit 1; fi
+          for f in public/app.js src/*.js; do
+            node --check "$f" > /dev/null 2>&1 || { echo "Stopped: a script has a syntax error."; exit 1; }
+          done
+          for f in tests/*.test.mjs; do
+            node "$f" > "$RUNNER_TEMP/test.log" 2>&1 || { echo "Stopped: a test failed. Private logs were withheld."; exit 1; }
+          done
+          echo "Install, checks and tests passed."
+
+      - name: Deploy the chatsmartly Worker
+        working-directory: private-source
+        shell: bash
+        run: |
+          read_key() { grep -m1 "^$1=" private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          if ! npx wrangler deploy src/worker-entry.js --name chatsmartly > "$RUNNER_TEMP/deploy.log" 2>&1; then
+            echo "Stopped: Cloudflare deploy failed. Private logs were withheld."; exit 1; fi
+          echo "Worker deployed."
+
+      - name: Check it answers
+        shell: bash
+        run: |
+          sleep 15
+          U=https://chatsmartly.noseeasauras.workers.dev
+          curl -fsS -o /dev/null -w "sign-in check %{http_code}\n" $U/api/auth
+          curl -fsS -o /dev/null -w "bridge %{http_code}\n" "$U/capacitor-bridge.js?v=nov30-gps1"
+          curl -fsS -o /dev/null -w "app script %{http_code}\n" "$U/app.js?v=dec04-alerts"
+          curl -fsS -w "\n" "$U/api/selfcheck?fresh=1"

@@ -66,3 +66,7 @@ Workflow **Publish private Harley's PWS over-the-air update** sends JavaScript-o
 ## AI Studio server deploy (added Dec 8 2026)
 
 Workflow **Deploy private AI Studio server** deploys only the Cloudflare Worker `ai-studio` from the private `noseeasauras/ai-studio` repo. Manual only. It uses `AISTUDIO_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN` (read access is enough). Command output is withheld from the public log.
+
+## Chat Smartly server and app updates (added Dec 8 2026)
+
+**Deploy private Chat Smartly server** deploys the live `chatsmartly` Worker after all tests pass. **Update private Chat Smartly app (over the air)** publishes the app's `mobile/` changes to `chatsmartly-updates`. Both are manual and use `CHATSMARTLY_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN`.

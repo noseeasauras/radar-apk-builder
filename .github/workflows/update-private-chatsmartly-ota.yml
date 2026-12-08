@@ -1,0 +1,69 @@
+name: Update private Chat Smartly app (over the air)
+
+# Publishes the native app's JavaScript update from the PRIVATE noseeasauras/chat-smartly repo (main)
+# to the "chatsmartly-updates" Worker. Same steps as that repo's native-update.yml. Public repo:
+# command output stays on the temporary runner. Manual only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-chatsmartly-ota
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out private Chat Smartly source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: main
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build the update
+        working-directory: private-source/mobile
+        shell: bash
+        run: |
+          for c in "npm ci --no-audit --no-fund" "npx tsc --noEmit" "npx expo export --platform android --output-dir dist" "node scripts/publish-update.mjs"; do
+            $c > "$RUNNER_TEMP/build.log" 2>&1 || { echo "Stopped: the update build failed. Private logs were withheld."; exit 1; }
+          done
+          echo "Update built."
+
+      - name: Keep serving older runtimes (installed APKs keep their last update)
+        working-directory: private-source/services/chatsmartly-updates/public
+        run: |
+          # Dec 2 2026: RUNTIME_VERSION went 1.0.0 -> 1.1.0 for attachments. Phones still on the 1.0.0 APK keep
+          # getting the last 1.0.0 update (the orange look) instead of a missing manifest.
+          U=https://chatsmartly-updates.noseeasauras.workers.dev
+          for RT in 1.0.0; do
+            [ -f "manifests/$RT.json" ] && continue
+            curl -fsS -o "manifests/$RT.json" "$U/manifests/$RT.json" || { echo "no live $RT manifest"; rm -f "manifests/$RT.json"; continue; }
+            for K in $(grep -o '"key":"[a-f0-9]*"' "manifests/$RT.json" | grep -o '[a-f0-9]\{32\}' | sort -u); do
+              [ -f "assets/$K" ] || curl -fsS -o "assets/$K" "$U/assets/$K"
+            done
+          done
+          echo "Older runtime manifests kept."
+      - name: Deploy to Cloudflare
+        working-directory: private-source/services/chatsmartly-updates
+        shell: bash
+        run: |
+          read_key() { grep -m1 "^$1=" ../../private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          npx -y wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1 || { echo "Stopped: Cloudflare deploy failed."; exit 1; }
+          echo "Update published."
