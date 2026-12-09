@@ -47,6 +47,17 @@ jobs:
           }
           const lines = []; const say = (s) => { console.log(s); lines.push(s); };
           const now = new Date();
+          // PROBE: show how the Level III bucket is organized
+          for (const [pre, delim] of [['', '/'], ['KATX', '/'], ['KATX/', '/'], ['N0B', '/'], ['KATX_', '']]) {
+            try {
+              const q = new URLSearchParams({ 'list-type': '2', prefix: pre, 'max-keys': '12' });
+              if (delim) q.set('delimiter', delim);
+              const r = await fetch(L3 + '/?' + q); const x = await r.text();
+              const keys = [...x.matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => m[1]);
+              const pres = [...x.matchAll(/<Prefix>([^<]+)<\/Prefix>/g)].map((m) => m[1]).slice(1);
+              say('PROBE prefix=[' + pre + '] HTTP ' + r.status + ' keys=' + keys.slice(0, 6).join(' | ') + ' prefixes=' + pres.slice(0, 8).join(' | '));
+            } catch (e) { say('PROBE failed ' + e.message); }
+          }
           say('Now (UTC): ' + now.toISOString() + '   Site: ' + SITE);
           for (const product of ['N0B', 'N0Q']) {
             let items = [];
