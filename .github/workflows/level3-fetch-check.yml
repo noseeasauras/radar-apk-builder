@@ -25,6 +25,7 @@ jobs:
           cat > check.mjs <<'EOF2'
           import { writeFileSync } from 'node:fs';
           const SITE = (process.env.SITE || 'KATX').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+          const SITE3 = SITE.length === 4 ? SITE.slice(1) : SITE; // the Level III bucket drops the leading K
           const L3 = 'https://unidata-nexrad-level3.s3.amazonaws.com';
           const L2 = 'https://unidata-nexrad-level2-chunks.s3.amazonaws.com';
           const pad = (n) => String(n).padStart(2, '0');
@@ -48,7 +49,7 @@ jobs:
           const lines = []; const say = (s) => { console.log(s); lines.push(s); };
           const now = new Date();
           // PROBE: show how the Level III bucket is organized
-          for (const [pre, delim] of [['', '/'], ['KATX', '/'], ['KATX/', '/'], ['N0B', '/'], ['KATX_', '']]) {
+          for (const [pre, delim] of [['ATX_', '']]) {
             try {
               const q = new URLSearchParams({ 'list-type': '2', prefix: pre, 'max-keys': '12' });
               if (delim) q.set('delimiter', delim);
@@ -63,12 +64,12 @@ jobs:
             let items = [];
             for (const back of [0, 1]) {
               const d = new Date(now.getTime() - back * 86400000);
-              const prefix = SITE + '_' + product + '_' + d.getUTCFullYear() + '_' + pad(d.getUTCMonth() + 1) + '_' + pad(d.getUTCDate()) + '_';
+              const prefix = SITE3 + '_' + product + '_' + d.getUTCFullYear() + '_' + pad(d.getUTCMonth() + 1) + '_' + pad(d.getUTCDate()) + '_';
               items = await list(L3, prefix, 3);
               if (items.length) break;
             }
             if (!items.length) {
-              const any = await list(L3, SITE + '_' + product, 1);
+              const any = await list(L3, SITE3 + '_' + product, 1);
               say(product + ': NO FILES under the guessed name. Sample real names: ' + any.slice(0, 3).map((i) => i.key).join(' | '));
               continue;
             }
