@@ -1,0 +1,95 @@
+name: Level III fetch check
+# Fetch only. No radar source code. Manual run.
+# Finds the newest Level III base reflectivity files for one radar, reports their
+# names, sizes, ages and first bytes, and compares with the newest Level II upload.
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: Radar site code
+        default: KATX
+        required: true
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch and report
+        env:
+          SITE: ${{ inputs.site }}
+        run: |
+          cat > check.mjs <<'EOF2'
+          import { writeFileSync } from 'node:fs';
+          const SITE = (process.env.SITE || 'KATX').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+          const L3 = 'https://unidata-nexrad-level3.s3.amazonaws.com';
+          const L2 = 'https://unidata-nexrad-level2-chunks.s3.amazonaws.com';
+          const pad = (n) => String(n).padStart(2, '0');
+          async function list(base, prefix, maxPages) {
+            const out = []; let token = '';
+            for (let p = 0; p < maxPages; p += 1) {
+              const q = new URLSearchParams({ 'list-type': '2', prefix });
+              if (token) q.set('continuation-token', token);
+              const r = await fetch(base + '/?' + q);
+              if (!r.ok) throw new Error('list HTTP ' + r.status + ' ' + prefix);
+              const x = await r.text();
+              for (const m of x.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+                const k = /<Key>([^<]+)<\/Key>/.exec(m[1]), t = /<LastModified>([^<]+)<\/LastModified>/.exec(m[1]), s = /<Size>(\d+)<\/Size>/.exec(m[1]);
+                if (k) out.push({ key: k[1], modified: t ? t[1] : null, size: s ? +s[1] : 0 });
+              }
+              const n = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(x);
+              if (!n) break; token = n[1];
+            }
+            return out;
+          }
+          const lines = []; const say = (s) => { console.log(s); lines.push(s); };
+          const now = new Date();
+          say('Now (UTC): ' + now.toISOString() + '   Site: ' + SITE);
+          for (const product of ['N0B', 'N0Q']) {
+            let items = [];
+            for (const back of [0, 1]) {
+              const d = new Date(now.getTime() - back * 86400000);
+              const prefix = SITE + '_' + product + '_' + d.getUTCFullYear() + '_' + pad(d.getUTCMonth() + 1) + '_' + pad(d.getUTCDate()) + '_';
+              items = await list(L3, prefix, 3);
+              if (items.length) break;
+            }
+            if (!items.length) {
+              const any = await list(L3, SITE + '_' + product, 1);
+              say(product + ': NO FILES under the guessed name. Sample real names: ' + any.slice(0, 3).map((i) => i.key).join(' | '));
+              continue;
+            }
+            items.sort((a, b) => (a.key < b.key ? -1 : 1));
+            const last = items[items.length - 1];
+            const ageS = last.modified ? Math.round((now - new Date(last.modified)) / 1000) : null;
+            say(product + ': ' + items.length + ' files today. Newest ' + last.key + ', ' + last.size + ' bytes, uploaded ' + last.modified + ', age ' + ageS + ' seconds.');
+            if (items.length > 1) {
+              const prev = items[items.length - 2];
+              say(product + ': gap between the newest two uploads: ' + Math.round((new Date(last.modified) - new Date(prev.modified)) / 1000) + ' seconds.');
+            }
+            const r = await fetch(L3 + '/' + last.key);
+            const buf = Buffer.from(await r.arrayBuffer());
+            writeFileSync(last.key.replace(/[^A-Za-z0-9_.-]/g, '_') + '.bin', buf);
+            const bz = buf.indexOf(Buffer.from('BZh'));
+            say(product + ': first 24 bytes ' + buf.subarray(0, 24).toString('hex') + ', first bzip2 mark at byte ' + bz + ', starts with text header: ' + (buf[0] === 1 && buf[1] === 13));
+          }
+          // Level II freshness: newest upload under the site folder
+          try {
+            const l2 = await list(L2, SITE + '/', 60);
+            l2.sort((a, b) => (a.modified < b.modified ? -1 : 1));
+            const n = l2[l2.length - 1];
+            if (n) say('Level II: scanned ' + l2.length + ' chunk files. Newest ' + n.key + ', uploaded ' + n.modified + ', age ' + Math.round((now - new Date(n.modified)) / 1000) + ' seconds.');
+            else say('Level II: no chunk files found.');
+          } catch (e) { say('Level II check failed: ' + e.message); }
+          writeFileSync('report.txt', lines.join('\n') + '\n');
+          writeFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + lines.join('\n') + '\n```\n');
+          EOF2
+          node check.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: level3-files-and-report
+          path: |
+            report.txt
+            *.bin
