@@ -85,6 +85,7 @@ jobs:
             const buf = Buffer.from(await r.arrayBuffer());
             writeFileSync(last.key.replace(/[^A-Za-z0-9_.-]/g, '_') + '.bin', buf);
             const bz = buf.indexOf(Buffer.from('BZh'));
+            console.log('B64START ' + last.key + ' ' + buf.length); for (let i = 0; i < buf.length; i += 3000) console.log('B64 ' + buf.subarray(i, i + 3000).toString('base64')); console.log('B64END');
             say(product + ': first 24 bytes ' + buf.subarray(0, 24).toString('hex') + ', first bzip2 mark at byte ' + bz + ', starts with text header: ' + (buf[0] === 1 && buf[1] === 13));
           }
           // Level II freshness: newest upload under the site folder
