@@ -1,0 +1,54 @@
+name: Update private AI Studio app (over the air)
+
+# Publishes AI Studio's JavaScript update from the PRIVATE noseeasauras/ai-studio repo (main) to the
+# "ai-studio-updates" Worker. Public repo: command output stays on the temporary runner. Manual only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-aistudio-ota
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out private AI Studio source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/ai-studio
+          ref: main
+          token: ${{ secrets.AISTUDIO_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build the update
+        working-directory: private-source/mobile
+        shell: bash
+        run: |
+          for c in "npm ci --no-audit --no-fund" "npx tsc --noEmit" "npx expo export --platform android --output-dir dist" "node scripts/publish-update.mjs"; do
+            $c > "$RUNNER_TEMP/build.log" 2>&1 || { echo "Stopped: the update build failed. Private logs were withheld."; exit 1; }
+          done
+          echo "Update built."
+
+      - name: Deploy to Cloudflare
+        working-directory: private-source/services/ai-studio-updates
+        shell: bash
+        run: |
+          read_key() { grep -m1 "^$1=" ../../private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          npx -y wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1 || { echo "Stopped: Cloudflare deploy failed."; exit 1; }
+          echo "Update published."

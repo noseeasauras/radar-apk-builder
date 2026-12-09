@@ -1,0 +1,49 @@
+name: Deploy private sports news server (GameDay summaries)
+
+# Deploys the "jdx-sports-news" Worker from the PRIVATE noseeasauras/chat-smartly repo
+# (services/jdx-sports-news only). Public repo: command output stays on the temporary runner. Manual only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-sportsnews-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out private source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: main
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Test and deploy
+        working-directory: private-source
+        shell: bash
+        run: |
+          node --check services/jdx-sports-news/worker.js > "$RUNNER_TEMP/check.log" 2>&1 || { echo "Stopped: syntax check failed."; exit 1; }
+          node tests/news-relay.test.mjs > "$RUNNER_TEMP/test.log" 2>&1 || { echo "Stopped: the news tests failed."; exit 1; }
+          read_key() { grep -m1 "^$1=" private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          npx -y wrangler@4 deploy --config services/jdx-sports-news/wrangler.jsonc > "$RUNNER_TEMP/deploy.log" 2>&1 || { echo "Stopped: Cloudflare deploy failed."; exit 1; }
+          sleep 10
+          curl -fsS https://jdx-sports-news.noseeasauras.workers.dev/health | grep -q '"ok":true' || { echo "Stopped: the server did not answer after deploy."; exit 1; }
+          echo "Sports news server deployed and answering."
