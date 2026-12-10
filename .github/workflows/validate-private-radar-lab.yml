@@ -44,7 +44,16 @@ jobs:
             exit 1
           fi
           if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
-            echo "Radar Lab validation stopped: unit tests failed. Private logs withheld."
+            echo "Radar Lab validation stopped: unit tests failed. Full private logs withheld."
+            echo "Safe test summary (failed test names, aggregate counts, and approved diagnostic checkpoints only):"
+            grep -E '^(not ok [0-9]+ - |# (tests|pass|fail|cancelled|skipped|todo|duration_ms) )|SAFE_WEATHER_GRID_FAILURE_CHECKPOINT=[a-zA-Z0-9 -]+
+          if ! npm run export:android > "$RUNNER_TEMP/export.log" 2>&1; then
+            echo "Radar Lab validation stopped: Android bundle export failed. Private logs withheld."
+            exit 1
+          fi
+          echo "Radar Lab dependency install, TypeScript, unit tests, and Android bundle export passed."
+          echo "No APK was assembled, no release was created, and no OTA or Cloudflare deployment was performed."
+ "$RUNNER_TEMP/tests.log" || true
             exit 1
           fi
           if ! npm run export:android > "$RUNNER_TEMP/export.log" 2>&1; then
