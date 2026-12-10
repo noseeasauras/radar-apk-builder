@@ -1,6 +1,6 @@
 name: Validate private Radar Lab source
 
-# Validate standalone GFS, showers, pressure-profile Kuchera guards, forecast-hour alignment, and model-data disclosures; never builds or publishes an APK.
+# Validate higher-resolution batched model grids, exact-run pinning, GFS precipitation, pressure-profile Kuchera, and radar/model provenance disclosures; never builds or publishes an APK.
 
 on:
   push:
