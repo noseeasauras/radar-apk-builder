@@ -1,6 +1,6 @@
 name: Validate private Radar Lab source
 
-# Validate final model-page disclosure and forecast-data integrity changes; includes model, Worker, Wrangler dry-run, and Android export checks; never builds or publishes an APK.
+# Validate final model identity labels, forecast-data integrity, and model-page disclosures; includes model, Worker, Wrangler dry-run, and Android export checks; never builds or publishes an APK.
 
 on:
   push:
