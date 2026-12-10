@@ -1,0 +1,74 @@
+name: Audit official NOAA model field inventories for Radar Lab
+
+on:
+  push:
+    paths:
+      - ".github/workflows/audit-radar-lab-noaa-sources.yml"
+  workflow_dispatch:
+    inputs:
+      gfs_date:
+        description: GFS run date in UTC YYYYMMDD
+        required: true
+        default: "20261210"
+        type: string
+      gfs_cycle:
+        description: GFS run cycle in UTC
+        required: true
+        default: "00"
+        type: string
+      aigfs_date:
+        description: AI GFS run date in UTC YYYYMMDD
+        required: true
+        default: "20261209"
+        type: string
+      aigfs_cycle:
+        description: AI GFS run cycle in UTC
+        required: true
+        default: "12"
+        type: string
+      rrfs_date:
+        description: RRFS run date in UTC YYYYMMDD
+        required: true
+        default: "20261210"
+        type: string
+      rrfs_cycle:
+        description: RRFS run cycle in UTC
+        required: true
+        default: "00"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-official-inventories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out private Radar Lab source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/radar
+          ref: radar-lab-isolated
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Read official NOAA GRIB2 inventory indexes
+        working-directory: private-source
+        env:
+          GFS_DATE: ${{ inputs.gfs_date || '20261210' }}
+          GFS_CYCLE: ${{ inputs.gfs_cycle || '00' }}
+          AIGFS_DATE: ${{ inputs.aigfs_date || '20261209' }}
+          AIGFS_CYCLE: ${{ inputs.aigfs_cycle || '12' }}
+          RRFS_DATE: ${{ inputs.rrfs_date || '20261210' }}
+          RRFS_CYCLE: ${{ inputs.rrfs_cycle || '00' }}
+        run: |
+          python native-v2/forecast-ingestion/audit_noaa_indexes.py \
+            --gfs-date "$GFS_DATE" --gfs-cycle "$GFS_CYCLE" \
+            --aigfs-date "$AIGFS_DATE" --aigfs-cycle "$AIGFS_CYCLE" \
+            --rrfs-date "$RRFS_DATE" --rrfs-cycle "$RRFS_CYCLE" \
+            | tee "$RUNNER_TEMP/noaa-inventory-audit.txt"
+          cat "$RUNNER_TEMP/noaa-inventory-audit.txt" >> "$GITHUB_STEP_SUMMARY"
