@@ -7,6 +7,7 @@ on:
       - ".github/workflows/audit-radar-lab-noaa-sources.yml"
       - "native-v2/forecast-ingestion/audit_noaa_indexes.py"
       - "native-v2/forecast-ingestion/audit_ecmwf_fields.py"
+      - "native-v2/forecast-ingestion/audit_openmeteo_model_api.py"
   workflow_dispatch:
     inputs:
       gfs_date:
@@ -85,3 +86,10 @@ jobs:
             --aifs-date 20261210 --aifs-time 0 --step 6 \
             | tee "$RUNNER_TEMP/ecmwf-field-audit.txt"
           cat "$RUNNER_TEMP/ecmwf-field-audit.txt" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify live Open-Meteo model API fields and run pinning
+        working-directory: private-source
+        run: |
+          python native-v2/forecast-ingestion/audit_openmeteo_model_api.py \
+            | tee "$RUNNER_TEMP/openmeteo-model-api-audit.txt"
+          cat "$RUNNER_TEMP/openmeteo-model-api-audit.txt" >> "$GITHUB_STEP_SUMMARY"
