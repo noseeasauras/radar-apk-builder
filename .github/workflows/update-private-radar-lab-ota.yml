@@ -1,6 +1,6 @@
 name: Publish private Radar Lab over-the-air update
 
-# Publishes only the Radar Lab JS bundle. The Worker is shared with the V2 preview,
+# Publishes only the validated Radar Lab JS bundle and its regression tests. The Worker is shared with the V2 preview,
 # so this workflow first preserves V2 runtime 2.1.0 and all of its referenced assets.
 # It fails closed if the existing V2 manifest/assets cannot be fetched and verified.
 
@@ -64,7 +64,7 @@ jobs:
             echo "Stopped: TypeScript validation failed. Private logs withheld."; exit 1; fi
           if ! npm run preflight > "$RUNNER_TEMP/preflight.log" 2>&1; then
             echo "Stopped: OTA preflight failed; a native change may require a new APK. Private logs withheld."; exit 1; fi
-          if ! node --test tests/modelArea.test.mjs tests/modelCanvas.test.mjs tests/weatherModelGrid.test.mjs tests/weatherModels.test.mjs > "$RUNNER_TEMP/tests.log" 2>&1; then
+          if ! node --test tests/modelArea.test.mjs tests/modelCanvas.test.mjs tests/weatherModelGrid.test.mjs tests/weatherModels.test.mjs tests/weatherModelGridGfsPressure.test.mjs tests/weatherModelGridKucheraSparse.test.mjs tests/weatherModelGridGfsPressureMismatch.test.mjs > "$RUNNER_TEMP/tests.log" 2>&1; then
             echo "Stopped: focused weather-model tests failed. Private logs withheld."; exit 1; fi
           echo "Dependency install, TypeScript, OTA preflight, and focused model tests passed."
 
