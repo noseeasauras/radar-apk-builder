@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - ".github/workflows/audit-radar-lab-noaa-sources.yml"
+      - "native-v2/forecast-ingestion/audit_noaa_indexes.py"
   workflow_dispatch:
     inputs:
       gfs_date:
