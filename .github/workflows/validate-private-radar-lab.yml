@@ -1,5 +1,7 @@
 name: Validate private Radar Lab source
 
+# Focused validation for the isolated forecast-model experience; never builds or publishes an APK.
+
 on:
   push:
     paths:
