@@ -1,5 +1,5 @@
 name: Audit official NOAA model field inventories for Radar Lab
-# Re-run after adding the IFS 0.25-degree fallback audit.
+# Verify NOAA/ECMWF inventories and live Open-Meteo model fields using the dedicated Single Runs API endpoint.
 
 on:
   push:
