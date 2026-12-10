@@ -1,5 +1,5 @@
 name: Audit official NOAA model field inventories for Radar Lab
-# Verify official source inventories, live model fields, and same-initialization GFS pressure-profile matching.
+# Verify official source inventories, live model fields, and ten-day same-run GFS pressure timeline alignment.
 
 on:
   push:
