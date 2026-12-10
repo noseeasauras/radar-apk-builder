@@ -1,6 +1,6 @@
 name: Validate private Radar Lab source
 
-# Validate same-run GFS pressure merge, run-change rejection, sparse-profile Kuchera logic, stale-location migration, and forecast-data integrity; includes Worker, Wrangler dry-run, and Android export checks; never builds or publishes an APK.
+# Validate same-run GFS pressure merge, run-change rejection, sparse-profile Kuchera logic, stale-location migration, live map-center labels, and forecast-data integrity; includes Worker, Wrangler dry-run, and Android export checks; never builds or publishes an APK.
 
 on:
   push:
@@ -45,7 +45,7 @@ jobs:
             echo "Radar Lab validation stopped: TypeScript check failed. Private logs withheld."
             exit 1
           fi
-          if ! node --test tests/settings.test.mjs tests/modelArea.test.mjs tests/modelCanvas.test.mjs tests/weatherModelGrid.test.mjs tests/weatherModels.test.mjs tests/forecastDataWorker.test.mjs tests/weatherModelGridGfsPressure.test.mjs tests/weatherModelGridKucheraSparse.test.mjs tests/weatherModelGridGfsPressureMismatch.test.mjs > "$RUNNER_TEMP/tests.log" 2>&1; then
+          if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
             echo "Radar Lab validation stopped: unit tests failed. Full private logs withheld."
             echo "Safe test summary:"
             grep -E '^not ok [0-9]+ - |^  error:|^  actual:|^  expected:|^  operator:|^  stack:|^# (tests|pass|fail|cancelled|skipped|todo|duration_ms) |^SAFE_WEATHER_GRID_FAILURE_CHECKPOINT=' "$RUNNER_TEMP/tests.log" | head -80 || true
