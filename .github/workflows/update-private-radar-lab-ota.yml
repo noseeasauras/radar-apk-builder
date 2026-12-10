@@ -90,7 +90,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          U=$(node -p "new URL(require('../../jdx.app.json').updatesUrl).origin")
+          U=$(node -p "new URL(require('../jdx.app.json').updatesUrl).origin")
           RT="${{ env.V2_RUNTIME }}"
           mkdir -p public/manifests public/assets
           if ! curl -fsS --retry 3 "$U/manifests/$RT.json" -o "public/manifests/$RT.json"; then
@@ -155,8 +155,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          U=$(node -p "new URL(require('../../jdx.app.json').updatesUrl).origin")
-          LAB_RT=$(node -p "require('../../jdx.app.json').runtimeVersion")
+          U=$(node -p "new URL(require('../jdx.app.json').updatesUrl).origin")
+          LAB_RT=$(node -p "require('../jdx.app.json').runtimeVersion")
           for RT in "$LAB_RT" "${{ env.V2_RUNTIME }}"; do
             WANT=$(node -p "require('./public/manifests/'+process.argv[1]+'.json').id" "$RT")
             OK=0
