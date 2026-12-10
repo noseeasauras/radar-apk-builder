@@ -1,5 +1,5 @@
 name: Audit official NOAA model field inventories for Radar Lab
-# Verify NOAA/ECMWF inventories, dedicated Single Runs API, and GFS 0.25-degree live versus archived coverage.
+# Verify NOAA/ECMWF inventories, GFS 0.25 live/archived coverage, and same-cycle pressure-profile availability.
 
 on:
   push:
