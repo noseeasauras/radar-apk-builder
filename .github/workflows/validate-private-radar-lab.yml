@@ -1,6 +1,6 @@
 name: Validate private Radar Lab source
 
-# Validate higher-resolution batched model grids, exact-run pinning, GFS precipitation, pressure-profile Kuchera, and radar/model provenance disclosures; never builds or publishes an APK.
+# Validate higher-resolution model grids, exact-run pinning, GFS precipitation, pressure-profile Kuchera, forecast-cache Worker tests, and data provenance; never builds or publishes an APK.
 
 on:
   push:
@@ -45,15 +45,19 @@ jobs:
             echo "Radar Lab validation stopped: TypeScript check failed. Private logs withheld."
             exit 1
           fi
-          if ! node --test tests/modelArea.test.mjs tests/modelCanvas.test.mjs tests/weatherModelGrid.test.mjs tests/weatherModels.test.mjs > "$RUNNER_TEMP/tests.log" 2>&1; then
+          if ! node --test tests/modelArea.test.mjs tests/modelCanvas.test.mjs tests/weatherModelGrid.test.mjs tests/weatherModels.test.mjs tests/forecastDataWorker.test.mjs > "$RUNNER_TEMP/tests.log" 2>&1; then
             echo "Radar Lab validation stopped: unit tests failed. Full private logs withheld."
             echo "Safe test summary:"
             grep -E '^not ok [0-9]+ - |^# (tests|pass|fail|cancelled|skipped|todo|duration_ms) |^SAFE_WEATHER_GRID_FAILURE_CHECKPOINT=' "$RUNNER_TEMP/tests.log" | head -80 || true
+            exit 1
+          fi
+          if ! npx --yes wrangler@4 deploy --dry-run --config forecast-data-worker/wrangler.jsonc > "$RUNNER_TEMP/forecast-worker-dry-run.log" 2>&1; then
+            echo "Radar Lab validation stopped: isolated forecast Worker dry-run failed. Private logs withheld."
             exit 1
           fi
           if ! npm run export:android > "$RUNNER_TEMP/export.log" 2>&1; then
             echo "Radar Lab validation stopped: Android bundle export failed. Private logs withheld."
             exit 1
           fi
-          echo "Radar Lab dependency install, TypeScript, focused weather-model tests, and Android bundle export passed."
+          echo "Radar Lab dependency install, TypeScript, model and Worker tests, forecast Worker dry-run, and Android bundle export passed."
           echo "No APK was assembled, no release was created, and no OTA or Cloudflare deployment was performed."
