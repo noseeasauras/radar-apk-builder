@@ -1,6 +1,6 @@
 name: Validate private Radar Lab source
 
-# Validate same-run GFS 0.25 pressure-profile merge, post-fetch metadata guard, Single Runs endpoint, model identity, and forecast-data integrity; includes Worker, Wrangler dry-run, and Android export checks; never builds or publishes an APK.
+# Validate complete 21-level same-run GFS pressure-profile merge, post-fetch metadata guard, Single Runs endpoint, model identity, and forecast-data integrity; includes Worker, Wrangler dry-run, and Android export checks; never builds or publishes an APK.
 
 on:
   push:
