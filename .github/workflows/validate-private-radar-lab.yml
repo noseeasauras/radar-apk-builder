@@ -45,6 +45,12 @@ jobs:
             echo "Radar Lab validation stopped: TypeScript check failed. Private logs withheld."
             exit 1
           fi
+          if ! node --test tests/currentLocation.test.mjs > "$RUNNER_TEMP/current-location-tests.log" 2>&1; then
+            echo "Radar Lab validation stopped: focused current-location tests failed. Private logs withheld."
+            grep -E '^not ok [0-9]+ - |^# (tests|pass|fail|duration_ms) ' "$RUNNER_TEMP/current-location-tests.log" | head -40 || true
+            exit 1
+          fi
+          echo "Focused OpenStreetMap/NOAA current-location tests passed."
           if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
             echo "Radar Lab validation stopped: unit tests failed. Full private logs withheld."
             echo "Safe test summary:"
