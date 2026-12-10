@@ -1,4 +1,5 @@
 name: Audit official NOAA model field inventories for Radar Lab
+# Re-run after adding the IFS 0.25-degree fallback audit.
 
 on:
   push:
