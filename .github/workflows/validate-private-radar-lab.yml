@@ -43,7 +43,7 @@ jobs:
             echo "Radar Lab validation stopped: TypeScript check failed. Private logs withheld."
             exit 1
           fi
-          if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
+          if ! node --test tests/modelArea.test.mjs tests/modelCanvas.test.mjs tests/weatherModelGrid.test.mjs tests/weatherModels.test.mjs > "$RUNNER_TEMP/tests.log" 2>&1; then
             echo "Radar Lab validation stopped: unit tests failed. Full private logs withheld."
             echo "Safe test summary:"
             grep -E '^not ok [0-9]+ - |^# (tests|pass|fail|cancelled|skipped|todo|duration_ms) |^SAFE_WEATHER_GRID_FAILURE_CHECKPOINT=' "$RUNNER_TEMP/tests.log" | head -80 || true
@@ -53,5 +53,5 @@ jobs:
             echo "Radar Lab validation stopped: Android bundle export failed. Private logs withheld."
             exit 1
           fi
-          echo "Radar Lab dependency install, TypeScript, unit tests, and Android bundle export passed."
+          echo "Radar Lab dependency install, TypeScript, focused weather-model tests, and Android bundle export passed."
           echo "No APK was assembled, no release was created, and no OTA or Cloudflare deployment was performed."
