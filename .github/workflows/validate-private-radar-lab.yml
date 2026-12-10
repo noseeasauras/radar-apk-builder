@@ -1,0 +1,55 @@
+name: Validate private Radar Lab source
+
+on:
+  push:
+    paths:
+      - ".github/workflows/validate-private-radar-lab.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private radar repository branch or commit to validate
+        required: true
+        default: radar-lab-isolated
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out private Radar Lab source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/radar
+          ref: ${{ inputs.source_ref || 'radar-lab-isolated' }}
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install and validate without building an APK
+        working-directory: private-source/native-v2
+        shell: bash
+        run: |
+          if ! npm install --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
+            echo "Radar Lab validation stopped: dependency installation failed. Private logs withheld."
+            exit 1
+          fi
+          if ! npm run typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1; then
+            echo "Radar Lab validation stopped: TypeScript check failed. Private logs withheld."
+            exit 1
+          fi
+          if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
+            echo "Radar Lab validation stopped: unit tests failed. Private logs withheld."
+            exit 1
+          fi
+          if ! npm run export:android > "$RUNNER_TEMP/export.log" 2>&1; then
+            echo "Radar Lab validation stopped: Android bundle export failed. Private logs withheld."
+            exit 1
+          fi
+          echo "Radar Lab dependency install, TypeScript, unit tests, and Android bundle export passed."
+          echo "No APK was assembled, no release was created, and no OTA or Cloudflare deployment was performed."
