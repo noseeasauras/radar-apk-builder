@@ -1,6 +1,6 @@
 name: Validate private Radar Lab source
 
-# Focused validation for isolated weather-model data-integrity safeguards and regression coverage; never builds or publishes an APK.
+# Validate standalone GFS selection, GFS showers, pressure-profile Kuchera, and forecast-hour accumulation boundaries; never builds or publishes an APK.
 
 on:
   push:
