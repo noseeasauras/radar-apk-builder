@@ -131,7 +131,7 @@ jobs:
             echo "Build stopped: APK is missing the embedded React Native JavaScript bundle."
             exit 1
           fi
-          cp "$APK_PATH" "$RUNNER_TEMP/MyMobileRadar-MapLibreV2-Preview.apk"
+          cp "$APK_PATH" "$RUNNER_TEMP/My-HD-Radar-Lab.apk"
           echo "Standalone ARM64 release preview APK built; embedded JavaScript bundle verified."
 
       - name: Publish APK to private radar prerelease
@@ -140,7 +140,7 @@ jobs:
         shell: bash
         run: |
           TAG="maplibre-v2-preview-${{ github.run_number }}-${{ github.run_attempt }}"
-          gh release create "$TAG" "$RUNNER_TEMP/MyMobileRadar-MapLibreV2-Preview.apk#My Mobile Radar MapLibre V2 Preview APK" \
+          gh release create "$TAG" "$RUNNER_TEMP/My-HD-Radar-Lab.apk#My HD Radar Lab APK" \
             --repo noseeasauras/radar \
             --title "My HD Radar Lab Preview" \
             --notes "Standalone ARM64 release preview built from source ref: ${{ inputs.source_ref }}. The APK includes its JavaScript bundle and does not require Metro. This build uses a unique Radar Lab Android package and OTA runtime; it installs alongside the production app." \
