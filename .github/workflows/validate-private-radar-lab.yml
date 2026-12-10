@@ -1,6 +1,6 @@
 name: Validate private Radar Lab source
 
-# Validate higher-resolution model grids, exact-run pinning, GFS precipitation, pressure-profile Kuchera, forecast-cache Worker tests, and data provenance; never builds or publishes an APK.
+# Validate final model-page disclosure and forecast-data integrity changes; includes model, Worker, Wrangler dry-run, and Android export checks; never builds or publishes an APK.
 
 on:
   push:
