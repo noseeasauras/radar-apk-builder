@@ -1,6 +1,6 @@
 name: Validate private Radar Lab source
 
-# Validate dedicated Single Runs endpoint, ten-minute availability buffer, isolated metadata-cache regression, model identity, and forecast-data integrity; includes Worker, Wrangler dry-run, and Android export checks; never builds or publishes an APK.
+# Validate Single Runs endpoint selection, ten-minute availability buffer, metadata-cache isolation, model identity, and forecast-data integrity; includes Worker, Wrangler dry-run, and Android export checks; never builds or publishes an APK.
 
 on:
   push:
