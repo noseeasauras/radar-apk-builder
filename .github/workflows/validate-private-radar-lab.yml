@@ -1,6 +1,6 @@
 name: Validate private Radar Lab source
 
-# Focused validation for the isolated forecast-model experience; never builds or publishes an APK.
+# Focused validation for isolated weather-model and remembered-city search changes; never builds or publishes an APK.
 
 on:
   push:
