@@ -1,0 +1,176 @@
+name: Publish private Radar Lab over-the-air update
+
+# Publishes only the Radar Lab JS bundle. The Worker is shared with the V2 preview,
+# so this workflow first preserves V2 runtime 2.1.0 and all of its referenced assets.
+# It fails closed if the existing V2 manifest/assets cannot be fetched and verified.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/update-private-radar-lab-ota.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private radar repository branch or commit
+        required: true
+        default: radar-lab-isolated
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radar-v2-updates-shared-worker
+  cancel-in-progress: false
+
+env:
+  APP_DIR: private-source/native-v2
+  V2_RUNTIME: "2.1.0"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out private Radar Lab source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/radar
+          ref: ${{ inputs.source_ref || 'radar-lab-isolated' }}
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install, validate, and check OTA compatibility
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const app = require("./jdx.app.json");
+          if (app.runtimeVersion !== "radar-lab-1") throw new Error("Unexpected Lab runtime.");
+          if (app.updatesWorker !== "radar-v2-updates") throw new Error("Unexpected updates Worker.");
+          if (!app.updatesUrl.startsWith("https://radar-v2-updates.noseeasauras.workers.dev/")) throw new Error("Unexpected updates URL.");
+          if (!(app.olderRuntimes || []).includes("2.1.0")) throw new Error("V2 runtime 2.1.0 is not listed for preservation.");
+          NODE
+          if ! npm install --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
+            echo "Stopped: dependency installation failed. Private logs withheld."; exit 1; fi
+          if ! npm run typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1; then
+            echo "Stopped: TypeScript validation failed. Private logs withheld."; exit 1; fi
+          if ! npm run preflight > "$RUNNER_TEMP/preflight.log" 2>&1; then
+            echo "Stopped: OTA preflight failed; a native change may require a new APK. Private logs withheld."; exit 1; fi
+          if ! node --test tests/modelArea.test.mjs tests/modelCanvas.test.mjs tests/weatherModelGrid.test.mjs tests/weatherModels.test.mjs > "$RUNNER_TEMP/tests.log" 2>&1; then
+            echo "Stopped: focused weather-model tests failed. Private logs withheld."; exit 1; fi
+          echo "Dependency install, TypeScript, OTA preflight, and focused model tests passed."
+
+      - name: Export Android bundle and create Lab runtime manifest
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! npx expo export --platform android --output-dir dist > "$RUNNER_TEMP/export.log" 2>&1; then
+            echo "Stopped: Expo Android export failed. Private logs withheld."; exit 1; fi
+          if ! npm run publish-update > "$RUNNER_TEMP/publish.log" 2>&1; then
+            echo "Stopped: Lab update manifest creation failed. Private logs withheld."; exit 1; fi
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const app = require("./jdx.app.json");
+          const manifest = JSON.parse(fs.readFileSync("./updates-worker/public/manifests/" + app.runtimeVersion + ".json", "utf8"));
+          if (manifest.runtimeVersion !== app.runtimeVersion || !manifest.launchAsset?.key) throw new Error("Lab manifest validation failed.");
+          console.log("Lab update manifest created for runtime " + app.runtimeVersion + ".");
+          NODE
+
+      - name: Preserve existing V2 preview manifest and assets
+        working-directory: ${{ env.APP_DIR }}/updates-worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          U=$(node -p "new URL(require('../../jdx.app.json').updatesUrl).origin")
+          RT="${{ env.V2_RUNTIME }}"
+          mkdir -p public/manifests public/assets
+          if ! curl -fsS --retry 3 "$U/manifests/$RT.json" -o "public/manifests/$RT.json"; then
+            echo "Stopped: the live V2 manifest could not be retrieved. No Worker deployment was attempted."; exit 1
+          fi
+          node - "$RT" "public/manifests/$RT.json" <<'NODE'
+          const fs = require("node:fs");
+          const [runtime, path] = process.argv.slice(2);
+          const m = JSON.parse(fs.readFileSync(path, "utf8"));
+          if (m.runtimeVersion !== runtime || !m.launchAsset?.key) throw new Error("The live V2 manifest is invalid or has the wrong runtime.");
+          const keys = [...new Set([m.launchAsset.key, ...(m.assets || []).map(a => a.key)].filter(Boolean))];
+          if (!keys.length) throw new Error("The live V2 manifest has no assets.");
+          fs.writeFileSync("/tmp/v2-asset-keys.txt", keys.join("\n") + "\n");
+          console.log("Verified existing V2 manifest; preserving " + keys.length + " assets.");
+          NODE
+          while IFS= read -r KEY; do
+            [ -n "$KEY" ] || continue
+            if [ ! -s "public/assets/$KEY" ]; then
+              if ! curl -fsS --retry 3 "$U/assets/$KEY" -o "public/assets/$KEY"; then
+                echo "Stopped: a V2 asset could not be preserved. No Worker deployment was attempted."; exit 1
+              fi
+            fi
+            [ -s "public/assets/$KEY" ] || { echo "Stopped: a preserved V2 asset is empty."; exit 1; }
+          done < /tmp/v2-asset-keys.txt
+          echo "Existing V2 manifest and every referenced asset are staged for preservation."
+
+      - name: Load Cloudflare credentials from private checkout
+        working-directory: private-source
+        shell: bash
+        env:
+          S_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          S_ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          TOKEN="$S_TOKEN"; ACCT="$S_ACC"
+          if [ -z "$TOKEN" ] && [ -f private/CLOUDFLARE-KEYS.md ]; then
+            TOKEN=$(sed -n 's/^.*Token: *//p' private/CLOUDFLARE-KEYS.md | tr -d '\140')
+            ACCT=$(sed -n 's/^.*Account ID: *//p' private/CLOUDFLARE-KEYS.md | tr -d '\140')
+          fi
+          if [ -z "$TOKEN" ] && [ -f private/cloudflare-deploy.env ]; then
+            set -a; . private/cloudflare-deploy.env; set +a
+            TOKEN="$CLOUDFLARE_API_TOKEN"; ACCT="$CLOUDFLARE_ACCOUNT_ID"
+          fi
+          [ -n "$TOKEN" ] || { echo "Stopped: no Cloudflare token available."; exit 1; }
+          [ -n "$ACCT" ] || { echo "Stopped: no Cloudflare account ID available."; exit 1; }
+          echo "::add-mask::$TOKEN"
+          echo "::add-mask::$ACCT"
+          echo "CLOUDFLARE_API_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "CLOUDFLARE_ACCOUNT_ID=$ACCT" >> "$GITHUB_ENV"
+
+      - name: Deploy shared Worker with both app runtimes preserved
+        working-directory: ${{ env.APP_DIR }}/updates-worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! npx -y wrangler@4 deploy --config wrangler.jsonc > "$RUNNER_TEMP/wrangler.log" 2>&1; then
+            echo "Stopped: Cloudflare Worker deployment failed. Private logs withheld."; exit 1; fi
+          echo "Shared update Worker deployed with Lab and V2 runtime assets."
+
+      - name: Verify both live app manifests and launch assets
+        working-directory: ${{ env.APP_DIR }}/updates-worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          U=$(node -p "new URL(require('../../jdx.app.json').updatesUrl).origin")
+          LAB_RT=$(node -p "require('../../jdx.app.json').runtimeVersion")
+          for RT in "$LAB_RT" "${{ env.V2_RUNTIME }}"; do
+            WANT=$(node -p "require('./public/manifests/'+process.argv[1]+'.json').id" "$RT")
+            OK=0
+            for i in $(seq 1 36); do
+              if curl -fsS -D "$RUNNER_TEMP/$RT.headers" -o "$RUNNER_TEMP/$RT.manifest"                 -H "expo-platform: android" -H "expo-runtime-version: $RT" -H "expo-protocol-version: 1"                 "$U/api/manifest" > /dev/null 2>&1                 && grep -qi "multipart/mixed" "$RUNNER_TEMP/$RT.headers"                 && grep -Fq "$WANT" "$RUNNER_TEMP/$RT.manifest"; then
+                OK=1; break
+              fi
+              sleep 5
+            done
+            [ "$OK" -eq 1 ] || { echo "Stopped: runtime $RT did not return its expected live manifest."; exit 1; }
+            while IFS= read -r KEY; do
+              [ -n "$KEY" ] || continue
+              curl -fsS -o /dev/null "$U/assets/$KEY" || { echo "Stopped: runtime $RT is missing asset $KEY."; exit 1; }
+            done < <(node -e 'const m=require(process.argv[1]); console.log([m.launchAsset.key,...m.assets.map(a=>a.key)].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join("\n"))' "./public/manifests/$RT.json")
+            echo "Verified live manifest and assets for runtime $RT."
+          done
+          echo "Lab OTA is live; V2 runtime 2.1.0 remains available. No APK was built."
