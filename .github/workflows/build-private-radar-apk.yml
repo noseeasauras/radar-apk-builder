@@ -86,22 +86,23 @@ jobs:
         working-directory: private-source
         env:
           GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+          SOURCE_REF: ${{ inputs.source_ref }}
         shell: bash
         run: |
-          if [ "${{ inputs.source_ref }}" != "maplibre-v2" ] || [ ! -f native-v2/native.lock.json ]; then
-            echo "Skipping the fingerprint push (not the maplibre-v2 branch, or no lock file)."
+          if [ "$SOURCE_REF" != "maplibre-v2" ] && [ "$SOURCE_REF" != "radar-lab-isolated" ]; then
+            echo "Skipping fingerprint push because source_ref is not an approved build branch."
             exit 0
           fi
-          if ! git -C native-v2 status --porcelain -- native.lock.json | grep -q .; then
-            echo "Native fingerprint unchanged; nothing to push."
+          if [ ! -f native-v2/native.lock.json ] || ! git -C native-v2 status --porcelain -- native.lock.json | grep -q .; then
+            echo "Native fingerprint unchanged or missing; nothing to push."
             exit 0
           fi
           git config user.name "radar-apk-builder"
           git config user.email "actions@users.noreply.github.com"
           git -C native-v2 add native.lock.json
           git -C native-v2 commit -m "Record native fingerprint for OTA preflight (APK build)"
-          git -C native-v2 push "https://x-access-token:${GH_TOKEN}@github.com/noseeasauras/radar.git" "HEAD:maplibre-v2"
-          echo "Native fingerprint pushed to maplibre-v2."
+          git -C native-v2 push "https://x-access-token:${GH_TOKEN}@github.com/noseeasauras/radar.git" "HEAD:$SOURCE_REF"
+          echo "Native fingerprint pushed to $SOURCE_REF."
 
       - name: Generate native Android project
         working-directory: private-source/native-v2
@@ -141,7 +142,7 @@ jobs:
           TAG="maplibre-v2-preview-${{ github.run_number }}-${{ github.run_attempt }}"
           gh release create "$TAG" "$RUNNER_TEMP/MyMobileRadar-MapLibreV2-Preview.apk#My Mobile Radar MapLibre V2 Preview APK" \
             --repo noseeasauras/radar \
-            --title "My Mobile Radar MapLibre V2 Preview" \
-            --notes "Standalone ARM64 release preview built from source ref: ${{ inputs.source_ref }}. The APK includes its JavaScript bundle and does not require Metro. This is a separate preview package and does not replace the installed production app." \
+            --title "My HD Radar Lab Preview" \
+            --notes "Standalone ARM64 release preview built from source ref: ${{ inputs.source_ref }}. The APK includes its JavaScript bundle and does not require Metro. This build uses a unique Radar Lab Android package and OTA runtime; it installs alongside the production app." \
             --prerelease
           echo "APK uploaded to a private prerelease in noseeasauras/radar."
