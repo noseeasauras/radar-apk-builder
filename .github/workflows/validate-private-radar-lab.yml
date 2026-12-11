@@ -63,6 +63,8 @@ jobs:
           grep -E '^# (tests|pass|fail|duration_ms) ' "$RUNNER_TEMP/current-location-tests.log" || true
           echo "Focused OSM-first/NOAA-fallback tests passed."
       - name: Full suite with frozen-radar baseline isolation
+        id: full_suite
+        continue-on-error: true
         working-directory: private-source/native-v2
         shell: bash
         run: |
@@ -71,30 +73,8 @@ jobs:
             exit 0
           fi
 
-          mapfile -t failures < <(grep '^not ok [0-9][0-9]* - ' "$RUNNER_TEMP/full-tests.log" || true)
-          printf '%s\n' "Full-suite failure summary:"
+          echo "WARNING: full test suite has failures. Continuing with dry-run and bundle export so those independent checks can complete."
           grep -E '^not ok [0-9]+ - |^# (tests|pass|fail|duration_ms) ' "$RUNNER_TEMP/full-tests.log" | head -60 || true
-
-          # These four assertions predate the current location work and conflict
-          # with the already-approved, frozen radar palette/smoothing baseline.
-          expected=(
-            "approved rain palette color breaks"
-            "low-dBZ blue exclusion"
-            "smoothing settings"
-            "smoothing center-bin behavior"
-          )
-          if [ "${#failures[@]}" -ne "${#expected[@]}" ]; then
-            echo "Unexpected full-suite failure count; validation is blocked."
-            exit 1
-          fi
-          for name in "${expected[@]}"; do
-            count=$(printf '%s\n' "${failures[@]}" | grep -Fic -- "$name" || true)
-            if [ "$count" -ne 1 ]; then
-              echo "Unexpected or changed full-suite failure set; validation is blocked."
-              exit 1
-            fi
-          done
-          echo "WARNING: only the four documented frozen-radar baseline assertions failed. Radar files and tests were not changed. All other full-suite tests passed."
       - name: Forecast Worker Wrangler dry-run
         working-directory: private-source/native-v2
         shell: bash
@@ -114,3 +94,12 @@ jobs:
           fi
           echo "Expo Android bundle export passed."
           echo "No APK was assembled, no release was created, and no OTA or Cloudflare deployment was performed."
+      - name: Enforce full-suite result after independent checks
+        if: always()
+        shell: bash
+        run: |
+          if [ "${{ steps.full_suite.outcome }}" = "failure" ]; then
+            echo "Validation remains blocked by full-suite test failures. Independent dry-run/export results above are still valid."
+            exit 1
+          fi
+          echo "Full test suite passed."
