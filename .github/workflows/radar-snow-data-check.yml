@@ -1,0 +1,32 @@
+name: Check radar snow forecast data
+
+# Runs My HD Radar's own forecast loader (private source, branch maplibre-v2) against the live feeds
+# and prints only snow-product coverage numbers. Builds and publishes nothing.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/radar-snow-data-check.yml"
+      - "snow-check/**"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/radar
+          ref: maplibre-v2
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Live snow data
+        run: node snow-check/live.mjs "$GITHUB_WORKSPACE/private-source/native-v2/src"
