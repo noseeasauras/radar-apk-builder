@@ -53,18 +53,49 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install, typecheck, preflight
+      # Dec 11 2026 (Jonathan's go): split so the public run shows WHICH stage
+      # failed, and save the withheld log tails into the PRIVATE repo (never here).
+      - name: Install dependencies
         working-directory: ${{ env.APP_DIR }}
         shell: bash
         run: |
           [ -f jdx.app.json ] || { echo "Stopped: no native app folder at this source ref."; exit 1; }
           if ! npm install --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
             echo "Stopped: dependency installation failed. Private logs were withheld."; exit 1; fi
+          echo "Dependencies installed."
+      - name: Typecheck
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
           if ! npm run typecheck > "$RUNNER_TEMP/tsc.log" 2>&1; then
             echo "Stopped: TypeScript validation failed. Private logs were withheld."; exit 1; fi
+          echo "TypeScript passed."
+      - name: Preflight
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
           if ! npm run preflight > "$RUNNER_TEMP/preflight.log" 2>&1; then
             echo "Stopped: preflight failed (a native change needs a new APK). Private logs were withheld."; exit 1; fi
-          echo "Install, TypeScript and preflight passed."
+          echo "Preflight passed."
+      - name: Save the failing log to the private repo
+        if: failure()
+        shell: bash
+        env:
+          PR_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+        run: |
+          for f in "$RUNNER_TEMP"/npm.log "$RUNNER_TEMP"/tsc.log "$RUNNER_TEMP"/preflight.log "$RUNNER_TEMP"/export.log "$RUNNER_TEMP"/publish.log "$RUNNER_TEMP"/wrangler.log; do
+            [ -f "$f" ] || continue
+            { echo "===== $f ====="; tail -c 6000 "$f"; echo; } >> "$RUNNER_TEMP/failure.txt" || true
+          done
+          [ -f "$RUNNER_TEMP/failure.txt" ] || { echo "Nothing to save."; exit 0; }
+          BODY=$(base64 -w0 "$RUNNER_TEMP/failure.txt")
+            printf '{"message":"OTA failure log tail (from the public builder, Dec 11 2026)","content":"%s"}' "$BODY" > "$RUNNER_TEMP/payload.json"
+          curl -fsS -X PUT \
+            -H "Authorization: Bearer $PR_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/noseeasauras/radar/contents/private/build-logs/ota-${{ github.run_id }}.txt" \
+            -d @"$RUNNER_TEMP/payload.json" \
+            > /dev/null && echo "Failure log saved to the private repo."
 
       - name: Build the update
         working-directory: ${{ env.APP_DIR }}
