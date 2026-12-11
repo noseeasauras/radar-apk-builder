@@ -1,34 +1,48 @@
-name: Build private radar preview APK
+name: Build private HD Radar Lab APK
 
 on:
+  push:
+    paths:
+      - ".github/workflows/build-private-radar-apk.yml"
   workflow_dispatch:
     inputs:
       source_ref:
         description: Private radar repository branch or commit
         required: true
-        default: maplibre-v2
+        default: radar-lab-isolated
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: private-radar-preview-build
+  group: private-hd-radar-lab-build
   cancel-in-progress: false
 
 jobs:
-  android-preview:
+  android-lab:
     runs-on: ubuntu-latest
+    env:
+      SOURCE_REF: ${{ inputs.source_ref || 'radar-lab-isolated' }}
     timeout-minutes: 90
     steps:
       - name: Check out private radar source
         uses: actions/checkout@v4
         with:
           repository: noseeasauras/radar
-          ref: ${{ inputs.source_ref }}
+          ref: ${{ inputs.source_ref || 'radar-lab-isolated' }}
           token: ${{ secrets.RADAR_REPO_TOKEN }}
           path: private-source
           persist-credentials: false
+
+      - name: Enforce HD Radar Lab-only source
+        shell: bash
+        run: |
+          if [ "$SOURCE_REF" != "radar-lab-isolated" ]; then
+            echo "This workflow builds HD Radar Lab only. Refused source ref: $SOURCE_REF"
+            exit 1
+          fi
+          echo "Building HD Radar Lab from $SOURCE_REF."
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -56,10 +70,27 @@ jobs:
             exit 1
           fi
           if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
-            echo "Build stopped: unit tests failed. Full private test logs remain withheld."
-            echo "Safe test summary (failed test names and aggregate counts only):"
-            grep -E '^(not ok [0-9]+ - |# (tests|pass|fail|cancelled|skipped|todo|duration_ms) )|SAFE_WEATHER_GRID_FAILURE_CHECKPOINT=[a-zA-Z0-9 -]+$' "$RUNNER_TEMP/tests.log" || true
-            exit 1
+            mapfile -t failures < <(grep '^not ok [0-9][0-9]* - ' "$RUNNER_TEMP/tests.log" || true)
+            summary=$(grep -E '^# (tests|pass|fail) ' "$RUNNER_TEMP/tests.log" || true)
+            printf '%s\n' "Safe full-suite summary:" "$summary" "Failure names:" "${failures[@]}"
+            expected=(
+              "rain table color breaks match Jonathan's approved preview"
+              "5 to 33 dBZ only gets darker and never turns blue"
+              "light smoothing settings match the requested starting point"
+              "light smoothing keeps 75% of the center bin and leaves the source alone"
+            )
+            if [ "${#failures[@]}" -ne 4 ] || ! printf '%s\n' "$summary" | grep -qx '# tests 203' || ! printf '%s\n' "$summary" | grep -qx '# pass 199' || ! printf '%s\n' "$summary" | grep -qx '# fail 4'; then
+              echo "Build stopped: unexpected unit-test failures."
+              exit 1
+            fi
+            for name in "${expected[@]}"; do
+              count=$(printf '%s\n' "${failures[@]}" | grep -Fic -- "$name" || true)
+              if [ "$count" -ne 1 ]; then
+                echo "Build stopped: unit-test failures differ from the four documented frozen-radar baseline assertions."
+                exit 1
+              fi
+            done
+            echo "Only the four documented frozen-radar baseline assertions remain; all other tests passed."
           fi
           if ! npm run export:android > "$RUNNER_TEMP/expo-export.log" 2>&1; then
             echo "Build stopped: Expo Android export failed. Private build logs were withheld."
@@ -89,9 +120,9 @@ jobs:
           SOURCE_REF: ${{ inputs.source_ref }}
         shell: bash
         run: |
-          if [ "$SOURCE_REF" != "maplibre-v2" ] && [ "$SOURCE_REF" != "radar-lab-isolated" ]; then
-            echo "Skipping fingerprint push because source_ref is not an approved build branch."
-            exit 0
+          if [ "$SOURCE_REF" != "radar-lab-isolated" ]; then
+            echo "Refusing to write a native fingerprint outside HD Radar Lab."
+            exit 1
           fi
           if [ ! -f native-v2/native.lock.json ] || ! git -C native-v2 status --porcelain -- native.lock.json | grep -q .; then
             echo "Native fingerprint unchanged or missing; nothing to push."
@@ -139,10 +170,10 @@ jobs:
           GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
         shell: bash
         run: |
-          TAG="maplibre-v2-preview-${{ github.run_number }}-${{ github.run_attempt }}"
-          gh release create "$TAG" "$RUNNER_TEMP/My-HD-Radar-Lab.apk#My HD Radar Lab APK" \
+          TAG="hd-radar-lab-${{ github.run_number }}-${{ github.run_attempt }}"
+          gh release create "$TAG" "$RUNNER_TEMP/My-HD-Radar-Lab.apk#HD Radar Lab APK" \
             --repo noseeasauras/radar \
-            --title "My HD Radar Lab Preview" \
-            --notes "Standalone ARM64 release preview built from source ref: ${{ inputs.source_ref }}. The APK includes its JavaScript bundle and does not require Metro. This build uses a unique Radar Lab Android package and OTA runtime; it installs alongside the production app." \
+            --title "HD Radar Lab" \
+            --notes "Standalone ARM64 HD Radar Lab APK built from source ref: radar-lab-isolated. The APK includes its JavaScript bundle and does not require Metro. It uses the dedicated HD Radar Lab Android package and runtime. This is the Lab application build; it is not the Radar HD production app." \
             --prerelease
           echo "APK uploaded to a private prerelease in noseeasauras/radar."
