@@ -8,7 +8,7 @@ const realFetch = globalThis.fetch;
 let seen = {};
 globalThis.fetch = async (...args) => {
   try { const r = await realFetch(...args); seen[r.status] = (seen[r.status] || 0) + 1; return r; }
-  catch (error) { seen[error.name] = (seen[error.name] || 0) + 1; throw error; }
+  catch (error) { const why = error.cause?.code || error.name; seen[why] = (seen[why] || 0) + 1; throw error; }
 };
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 for (const [place, center] of Object.entries(places)) {
