@@ -18,6 +18,11 @@ on:
         required: true
         default: maplibre-v2
         type: string
+  # Dec 11 2026 (Jonathan's go): a push that touches this marker file also publishes,
+  # so Vibe can run the OTA on his behalf. The source ref stays maplibre-v2.
+  push:
+    branches: [main]
+    paths: ['radar-v2-ota-trigger.md']
 
 permissions:
   contents: read
@@ -38,7 +43,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: noseeasauras/radar
-          ref: ${{ inputs.source_ref }}
+          ref: ${{ inputs.source_ref || 'maplibre-v2' }}
           token: ${{ secrets.RADAR_REPO_TOKEN }}
           path: private-source
           persist-credentials: false
