@@ -69,12 +69,15 @@ jobs:
         shell: bash
         run: |
           if npm test > "$RUNNER_TEMP/full-tests.log" 2>&1; then
+            echo "result=success" >> "$GITHUB_OUTPUT"
             echo "Full test suite passed."
             exit 0
           fi
 
+          echo "result=failure" >> "$GITHUB_OUTPUT"
           echo "WARNING: full test suite has failures. Continuing with dry-run and bundle export so those independent checks can complete."
           grep -E '^not ok [0-9]+ - |^# (tests|pass|fail|duration_ms) ' "$RUNNER_TEMP/full-tests.log" | head -60 || true
+          exit 1
       - name: Forecast Worker Wrangler dry-run
         working-directory: private-source/native-v2
         shell: bash
@@ -98,7 +101,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          if [ "${{ steps.full_suite.outcome }}" = "failure" ]; then
+          if [ "${{ steps.full_suite.outputs.result }}" != "success" ]; then
             echo "Validation remains blocked by full-suite test failures. Independent dry-run/export results above are still valid."
             exit 1
           fi
