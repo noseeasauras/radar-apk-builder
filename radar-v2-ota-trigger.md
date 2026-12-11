@@ -1,3 +1,5 @@
 # Radar V2 OTA trigger
 
 Touching (editing) this file on main publishes a private radar V2 over-the-air update from the maplibre-v2 branch of noseeasauras/radar, exactly like clicking Run workflow. Jonathan authorized this trigger on Dec 11 2026.
+
+Fired Dec 11 2026 evening ET: publish maplibre-v2 HEAD (line widths, navigation fixes, model page follows the map, panel search removal).
