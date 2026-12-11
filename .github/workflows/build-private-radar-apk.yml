@@ -117,7 +117,7 @@ jobs:
         working-directory: private-source
         env:
           GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
-          SOURCE_REF: ${{ inputs.source_ref }}
+          SOURCE_REF: ${{ inputs.source_ref || 'radar-lab-isolated' }}
         shell: bash
         run: |
           if [ "$SOURCE_REF" != "radar-lab-isolated" ]; then
