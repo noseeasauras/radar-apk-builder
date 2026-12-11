@@ -1,4 +1,5 @@
 // Runs the app's own forecast loader against the live feeds and reports snow-product results.
+// Dec 11 2026: rerun for the My HD Radar snow pipeline audit (line widths and navigation changes are unrelated to the loader).
 const src = process.argv[2];
 const { fetchWeatherModelGrid } = await import(src + "/services/weatherModelGrid.mjs");
 const { WEATHER_MODELS } = await import(src + "/domain/weatherModels.mjs");
