@@ -76,7 +76,7 @@ jobs:
 
           mapfile -t failures < <(grep '^not ok [0-9][0-9]* - ' "$RUNNER_TEMP/full-tests.log" || true)
           summary=$(grep -E '^# (tests|pass|fail) ' "$RUNNER_TEMP/full-tests.log" || true)
-          printf '%s\\n' "Full-suite summary:" "$summary" "Failure names:" "${failures[@]}"
+          printf '%s\n' "Full-suite summary:" "$summary" "Failure names:" "${failures[@]}"
 
           # These four assertions conflict with the approved, frozen radar baseline.
           # They are explicitly recorded exceptions, not silently treated as passed.
@@ -86,13 +86,13 @@ jobs:
             "smoothing settings"
             "smoothing center-bin behavior"
           )
-          if [ "${#failures[@]}" -ne 4 ] || ! printf '%s\\n' "$summary" | grep -qx '# tests 203' || ! printf '%s\\n' "$summary" | grep -qx '# pass 199' || ! printf '%s\\n' "$summary" | grep -qx '# fail 4'; then
+          if [ "${#failures[@]}" -ne 4 ] || ! printf '%s\n' "$summary" | grep -qx '# tests 203' || ! printf '%s\n' "$summary" | grep -qx '# pass 199' || ! printf '%s\n' "$summary" | grep -qx '# fail 4'; then
             echo "result=failure" >> "$GITHUB_OUTPUT"
             echo "Unexpected full-suite counts or failure count; validation is blocked."
             exit 1
           fi
           for name in "${expected[@]}"; do
-            count=$(printf '%s\\n' "${failures[@]}" | grep -Fic -- "$name" || true)
+            count=$(printf '%s\n' "${failures[@]}" | grep -Fic -- "$name" || true)
             if [ "$count" -ne 1 ]; then
               echo "result=failure" >> "$GITHUB_OUTPUT"
               echo "Unexpected or changed full-suite failure set; validation is blocked."
