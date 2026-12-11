@@ -81,10 +81,10 @@ jobs:
           # These four assertions conflict with the approved, frozen radar baseline.
           # They are explicitly recorded exceptions, not silently treated as passed.
           expected=(
-            "approved rain palette color breaks"
-            "low-dBZ blue exclusion"
-            "smoothing settings"
-            "smoothing center-bin behavior"
+            "rain table color breaks match Jonathan's approved preview"
+            "5 to 33 dBZ only gets darker and never turns blue"
+            "light smoothing settings match the requested starting point"
+            "light smoothing keeps 75% of the center bin and leaves the source alone"
           )
           if [ "${#failures[@]}" -ne 4 ] || ! printf '%s\n' "$summary" | grep -qx '# tests 203' || ! printf '%s\n' "$summary" | grep -qx '# pass 199' || ! printf '%s\n' "$summary" | grep -qx '# fail 4'; then
             echo "result=failure" >> "$GITHUB_OUTPUT"
