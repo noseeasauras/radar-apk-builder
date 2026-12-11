@@ -5,3 +5,5 @@ Touching (editing) this file on main publishes a private radar V2 over-the-air u
 Fired Dec 11 2026 evening ET: publish maplibre-v2 HEAD (line widths, navigation fixes, model page follows the map, panel search removal).
 
 Fired Dec 11 2026 evening ET (second attempt, after splitting the build steps for diagnosis): publish maplibre-v2 HEAD.
+
+Fired Dec 11 2026 evening ET (third attempt, after fixing the two typecheck errors): publish maplibre-v2 HEAD.
