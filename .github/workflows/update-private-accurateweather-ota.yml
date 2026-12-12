@@ -58,6 +58,7 @@ jobs:
         run: |
           [ -f jdx.app.json ] || { echo "Stopped: no native app folder at this source ref."; exit 1; }
           if ! npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
+            echo "::error::npm ci failed: $(tail -c 400 "$RUNNER_TEMP/npm.log" | tr '\n' ' | ')"
             echo "Stopped: dependency installation failed. Private logs were withheld."; exit 1; fi
           echo "Dependencies installed."
 
@@ -66,6 +67,7 @@ jobs:
         shell: bash
         run: |
           if ! npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then
+            echo "::error::tsc failed: $(grep -m1 "error TS" "$RUNNER_TEMP/tsc.log" || tail -c 300 "$RUNNER_TEMP/tsc.log")"
             echo "Stopped: TypeScript validation failed. Private logs were withheld."; exit 1; fi
           echo "TypeScript passed."
 
@@ -74,6 +76,7 @@ jobs:
         shell: bash
         run: |
           if ! node scripts/preflight.mjs > "$RUNNER_TEMP/preflight.log" 2>&1; then
+            echo "::error::preflight failed: $(tail -c 300 "$RUNNER_TEMP/preflight.log" | tr '\n' ' | ')"
             echo "Stopped: preflight failed (a native change needs a new APK). Private logs were withheld."; exit 1; fi
           echo "Preflight passed."
 
@@ -102,8 +105,10 @@ jobs:
         shell: bash
         run: |
           if ! npx expo export --platform android --output-dir dist > "$RUNNER_TEMP/export.log" 2>&1; then
+            echo "::error::expo export failed: $(tail -c 400 "$RUNNER_TEMP/export.log" | tr '\n' ' | ')"
             echo "Stopped: Expo export failed. Private logs were withheld."; exit 1; fi
           if ! node scripts/publish-update.mjs > "$RUNNER_TEMP/publish.log" 2>&1; then
+            echo "::error::publish-update failed: $(tail -c 300 "$RUNNER_TEMP/publish.log" | tr '\n' ' | ')"
             echo "Stopped: building the update files failed. Private logs were withheld."; exit 1; fi
           echo "Update bundle built."
 
