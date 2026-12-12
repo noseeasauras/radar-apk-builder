@@ -91,8 +91,8 @@ jobs:
           K="$GITHUB_WORKSPACE/private-source/private/CLOUDFLARE-KEYS.md"
           TOKEN=""; ACCT=""
           if [ -f "$K" ]; then
-            TOKEN=$(sed -n 's/^.*Token: `\(cfat_[^`]*)`.*/\1/p' "$K" | head -1)
-            ACCT=$(sed -n 's/^.*Account ID: `\([0-9a-f]*)`.*/\1/p' "$K" | head -1)
+                        TOKEN=$(grep -o "cfat_[A-Za-z0-9_-]*" "$K" | head -1)
+            ACCT=$(grep -oE "\b[0-9a-f]{32}\b" "$K" | head -1)
           fi
           [ -n "$TOKEN" ] || { echo "Stopped: no Cloudflare key in the private repo."; exit 1; }
           echo "::add-mask::$TOKEN"; echo "::add-mask::$ACCT"
