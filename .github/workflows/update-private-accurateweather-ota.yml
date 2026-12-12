@@ -17,6 +17,11 @@ on:
         required: true
         default: native-app
         type: string
+  # Dec 12 2026 (Jonathan): a push that touches this marker file also publishes, so Vibe can
+  # run the OTA on his behalf. The source ref stays native-app.
+  push:
+    branches: [main]
+    paths: ['accurateweather-ota-trigger.md']
   push:
     branches:
       - main
