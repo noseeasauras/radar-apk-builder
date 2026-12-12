@@ -2,11 +2,13 @@ name: "Publish private Accurate Weather over-the-air update"
 
 # Dec 12 2026 (Jonathan): over-the-air updates for the native Accurate Weather app run here, on this PUBLIC
 # repo's free runners, not in the private repo's Actions. Same steps as blendedforecast's
-# native-update.yml: check out the private source, typecheck, preflight (refuses if anything native
+# native-update.yml: check out the private source, install, typecheck, preflight (refuses if anything native
 # changed since the last APK), expo export, build the update files, deploy the accurateweather-updates
-# Cloudflare Worker, then check the live manifest. Every command's output stays on the temporary runner:
+# Cloudflare Worker, then check the live manifest. Every command output stays on the temporary runner:
 # the public log shows only pass or fail per step. No source, keys or bundle ever lands here.
 # Cloudflare keys come from the private repo's private/CLOUDFLARE-KEYS.md (his hands-free choice).
+# A push that touches accurateweather-ota-trigger.md on main also publishes (radar-v2 trigger pattern,
+# Jonathan's go Dec 12 2026), so Vibe can run the OTA on his behalf. The source ref stays native-app.
 # Manual: Actions, Publish private Accurate Weather over-the-air update, Run workflow.
 
 on:
@@ -17,19 +19,9 @@ on:
         required: true
         default: native-app
         type: string
-  # Dec 12 2026 (Jonathan's go): a push that touches this marker file also publishes,
-  # so Vibe can run the OTA on his behalf. The source ref stays native-app.
   push:
     branches: [main]
     paths: ['accurateweather-ota-trigger.md']
-  # Dec 12 2026 (Jonathan): a push that touches this marker file also publishes, so Vibe can
-  # run the OTA on his behalf. The source ref stays native-app.
-  push:
-    branches: [main]
-    paths: ['accurateweather-ota-trigger.md']
-
-# The push trigger fires only when accurateweather-ota-trigger.md changes on main (the radar-v2
-# trigger-file pattern). Edit the file's line and push to publish; the source_ref input is not used on push.
 
 permissions:
   contents: read
@@ -60,18 +52,50 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install, typecheck, preflight
+      - name: Install dependencies
         working-directory: ${{ env.APP_DIR }}
         shell: bash
         run: |
           [ -f jdx.app.json ] || { echo "Stopped: no native app folder at this source ref."; exit 1; }
           if ! npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
             echo "Stopped: dependency installation failed. Private logs were withheld."; exit 1; fi
+          echo "Dependencies installed."
+
+      - name: Typecheck
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
           if ! npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then
             echo "Stopped: TypeScript validation failed. Private logs were withheld."; exit 1; fi
+          echo "TypeScript passed."
+
+      - name: Preflight
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
           if ! node scripts/preflight.mjs > "$RUNNER_TEMP/preflight.log" 2>&1; then
             echo "Stopped: preflight failed (a native change needs a new APK). Private logs were withheld."; exit 1; fi
-          echo "Install, TypeScript and preflight passed."
+          echo "Preflight passed."
+
+      - name: Save the failing log to the private repo
+        if: failure()
+        shell: bash
+        env:
+          PR_TOKEN: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+        run: |
+          for f in "$RUNNER_TEMP"/npm.log "$RUNNER_TEMP"/tsc.log "$RUNNER_TEMP"/preflight.log "$RUNNER_TEMP"/export.log "$RUNNER_TEMP"/publish.log "$RUNNER_TEMP"/wrangler.log; do
+            [ -f "$f" ] || continue
+            { echo "===== $f ====="; tail -c 6000 "$f"; echo; } >> "$RUNNER_TEMP/failure.txt" || true
+          done
+          [ -f "$RUNNER_TEMP/failure.txt" ] || { echo "Nothing to save."; exit 0; }
+          BODY=$(base64 -w0 "$RUNNER_TEMP/failure.txt")
+          printf '{"message":"Accurate Weather OTA failure log tail (public builder run ${{ github.run_id }})","content":"%s"}' "$BODY" > "$RUNNER_TEMP/payload.json"
+          curl -fsS -X PUT \
+            -H "Authorization: Bearer $PR_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/noseeasauras/blendedforecast/contents/private/build-logs/ota-${{ github.run_id }}.txt" \
+            -d @"$RUNNER_TEMP/payload.json" \
+            > /dev/null && echo "Failure log saved to the private repo."
 
       - name: Build the update
         working-directory: ${{ env.APP_DIR }}
