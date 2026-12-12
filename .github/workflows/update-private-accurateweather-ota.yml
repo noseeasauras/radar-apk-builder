@@ -1,0 +1,119 @@
+name: "Publish private Accurate Weather over-the-air update"
+
+# Dec 12 2026 (Jonathan): over-the-air updates for the native Accurate Weather app run here, on this PUBLIC
+# repo's free runners, not in the private repo's Actions. Same steps as blendedforecast's
+# native-update.yml: check out the private source, typecheck, preflight (refuses if anything native
+# changed since the last APK), expo export, build the update files, deploy the accurateweather-updates
+# Cloudflare Worker, then check the live manifest. Every command's output stays on the temporary runner:
+# the public log shows only pass or fail per step. No source, keys or bundle ever lands here.
+# Cloudflare keys come from the private repo's private/CLOUDFLARE-KEYS.md (his hands-free choice).
+# Manual: Actions, Publish private Accurate Weather over-the-air update, Run workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private blendedforecast (Accurate Weather) repository branch or commit
+        required: true
+        default: native-app
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-accurateweather-ota
+  cancel-in-progress: false
+
+env:
+  APP_DIR: private-source/native
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out private Accurate Weather source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install, typecheck, preflight
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          [ -f jdx.app.json ] || { echo "Stopped: no native app folder at this source ref."; exit 1; }
+          if ! npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
+            echo "Stopped: dependency installation failed. Private logs were withheld."; exit 1; fi
+          if ! npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then
+            echo "Stopped: TypeScript validation failed. Private logs were withheld."; exit 1; fi
+          if ! node scripts/preflight.mjs > "$RUNNER_TEMP/preflight.log" 2>&1; then
+            echo "Stopped: preflight failed (a native change needs a new APK). Private logs were withheld."; exit 1; fi
+          echo "Install, TypeScript and preflight passed."
+
+      - name: Build the update
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          if ! npx expo export --platform android --output-dir dist > "$RUNNER_TEMP/export.log" 2>&1; then
+            echo "Stopped: Expo export failed. Private logs were withheld."; exit 1; fi
+          if ! node scripts/publish-update.mjs > "$RUNNER_TEMP/publish.log" 2>&1; then
+            echo "Stopped: building the update files failed. Private logs were withheld."; exit 1; fi
+          echo "Update bundle built."
+
+      - name: Keep serving older runtimes
+        working-directory: ${{ env.APP_DIR }}/updates-worker/public
+        shell: bash
+        run: |
+          U=$(node -p "new URL(require('../../jdx.app.json').updatesUrl).origin")
+          for RT in $(node -p "(require('../../jdx.app.json').olderRuntimes || []).join(' ')"); do
+            [ -f "manifests/$RT.json" ] && continue
+            curl -fsS -o "manifests/$RT.json" "$U/manifests/$RT.json" > /dev/null 2>&1 || { rm -f "manifests/$RT.json"; continue; }
+            for K in $(grep -o '"key":"[a-f0-9]*"' "manifests/$RT.json" | grep -o '[a-f0-9]\{32\}' | sort -u); do
+              [ -f "assets/$K" ] || curl -fsS -o "assets/$K" "$U/assets/$K" > /dev/null 2>&1
+            done
+          done
+          echo "Older runtimes checked."
+
+      - name: Deploy to Cloudflare
+        working-directory: ${{ env.APP_DIR }}/updates-worker
+        shell: bash
+        run: |
+          K="$GITHUB_WORKSPACE/private-source/private/CLOUDFLARE-KEYS.md"
+          TOKEN=""; ACCT=""
+          if [ -f "$K" ]; then
+            TOKEN=$(sed -n 's/^.*Token: `\(cfat_[^`]*)`.*/\1/p' "$K" | head -1)
+            ACCT=$(sed -n 's/^.*Account ID: `\([0-9a-f]*)`.*/\1/p' "$K" | head -1)
+          fi
+          [ -n "$TOKEN" ] || { echo "Stopped: no Cloudflare key in the private repo."; exit 1; }
+          echo "::add-mask::$TOKEN"; echo "::add-mask::$ACCT"
+          if ! CLOUDFLARE_API_TOKEN="$TOKEN" CLOUDFLARE_ACCOUNT_ID="$ACCT" npx -y wrangler@4 deploy > "$RUNNER_TEMP/wrangler.log" 2>&1; then
+            echo "Stopped: Cloudflare deploy failed. Private logs were withheld."; exit 1; fi
+          echo "Updates Worker deployed."
+
+      - name: Check the live manifest and bundle
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          sleep 5
+          U=$(node -p "new URL(require('./jdx.app.json').updatesUrl).origin")
+          RT=$(node -p "require('./jdx.app.json').runtimeVersion")
+          WANT=$(node -p "require('./updates-worker/public/manifests/'+'$RT'+'.json').id")
+          for i in $(seq 1 36); do
+            if curl -fsS -D h.txt -o m.txt -H "expo-platform: android" -H "expo-runtime-version: $RT" -H "expo-protocol-version: 1" "$U/api/manifest" > /dev/null 2>&1 \
+               && grep -qi "multipart/mixed" h.txt && grep -q "$WANT" m.txt; then
+              KEY=$(grep -o '"launchAsset":{[^}]*"key":"[a-f0-9]*"' m.txt | grep -o '[a-f0-9]\{32\}' | tail -1)
+              if curl -fsS -o /dev/null "$U/assets/$KEY" > /dev/null 2>&1; then echo "Live: the new update is being served (runtime $RT)."; exit 0; fi
+            fi
+            sleep 10
+          done
+          echo "Stopped: the new update did not show up live within 6 minutes."; exit 1
