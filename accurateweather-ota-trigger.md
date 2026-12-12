@@ -1,9 +1,9 @@
 # Accurate Weather OTA trigger
 
-Fires .github/workflows/update-private-accurateweather-ota.yml on push to this file.
+Publish run: 5 (Dec 12 2026)
+Source branch: native-app
+Purpose: publish the Dec 12 10-day blend fixes (half-day lows/chance/rain totals, own day and night summaries) that were blocked in the private repo's Actions.
 
-- Source: noseeasauras/blendedforecast branch native-app (HEAD 534e039, Dec 12 2026).
-- Publishing: the two Dec 12 commits (2845299 half-day blend over its own hours,
-  534e039 app-written day and night summaries) never published because the private
-  repo's Actions are blocked. This run publishes them from the public builder.
-- Trigger: Jonathan's request, Dec 12 2026.
+Edit this line and push to main to fire a new publish: run 5.
+
+OTA run: Dec 12 2026, native-app 534e039, workflow rebuilt with failure logs saved to the private repo if anything fails.
