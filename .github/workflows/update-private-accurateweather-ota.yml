@@ -133,7 +133,9 @@ jobs:
           fi
           [ -n "$TOKEN" ] || { echo "Stopped: no Cloudflare key in the private repo."; exit 1; }
           echo "::add-mask::$TOKEN"; echo "::add-mask::$ACCT"
+          echo "Key file check: $([ -f "$K" ] && echo present || echo MISSING); token length ${#TOKEN}; account length ${#ACCT}"
           if ! CLOUDFLARE_API_TOKEN="$TOKEN" CLOUDFLARE_ACCOUNT_ID="$ACCT" npx -y wrangler@4 deploy > "$RUNNER_TEMP/wrangler.log" 2>&1; then
+            echo "::error::Wrangler deploy failed. Tail: $(tail -c 1200 "$RUNNER_TEMP/wrangler.log" | tr "\n" " | ")"
             echo "Stopped: Cloudflare deploy failed. Private logs were withheld."; exit 1; fi
           echo "Updates Worker deployed."
 
