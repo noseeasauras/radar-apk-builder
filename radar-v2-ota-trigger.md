@@ -1,3 +1,3 @@
 # radar-v2 OTA trigger
 
-One product per view (Jonathan, Dec 12 2026): 40-mile close-up line (was 75), the close-up loop stays on the Level III/II product instead of swapping to MRMS, and views outside the CONUS MRMS grid (Alaska, Hawaii, Puerto Rico, Guam) keep the site radar at any zoom while a site is in range. Repairs the play/pause precipitation mismatch over Homer, AK and the mountain-shadow flip over Oregon. Source: maplibre-v2 2026-12-12T06:01:51.020Z.
+Alerts panel: state filter box (two-letter code or full state name, above the category pills) and a Hide Alaska switch, saved as toggles.hideAkAlerts and on by default; the alerts button badge follows the hide. Radar: outside the CONUS MRMS grid the site radar now reaches 250 miles instead of 150 (Puerto Rico, Hawaii, Guam and most of populated Alaska keep Level III/II at wide zooms). Source: maplibre-v2 2026-12-12T06:20:46.439Z.
