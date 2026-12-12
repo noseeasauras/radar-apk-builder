@@ -9,3 +9,5 @@ Edit this line and push to main to fire a new publish: run 2.
 OTA run: Dec 12 2026, native-app 534e039, publishing the two blocked 10-day blend commits (2845299, 534e039).
 
 Run 2: Dec 12 2026, after the YAML fix. Publishes native-app 534e039.
+
+Run 3: Dec 12 2026. Checkout ref now falls back to native-app on push runs. Publishes native-app 534e039.
