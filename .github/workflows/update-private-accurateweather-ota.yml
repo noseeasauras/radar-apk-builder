@@ -22,11 +22,6 @@ on:
   push:
     branches: [main]
     paths: ['accurateweather-ota-trigger.md']
-  push:
-    branches:
-      - main
-    paths:
-      - accurateweather-ota-trigger.md
 
 # The push trigger fires only when accurateweather-ota-trigger.md changes on main (the radar-v2
 # trigger-file pattern). Edit the file's line and push to publish; the source_ref input is not used on push.
