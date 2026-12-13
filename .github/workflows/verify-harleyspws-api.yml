@@ -1,0 +1,51 @@
+name: Verify Harley's PWS API Worker
+
+on:
+  push:
+    branches: [main]
+    paths: [".triggers/harleyspws-api-check"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check Worker health
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://harleyspws-api.noseeasauras.workers.dev"
+          curl -fsS --retry 3 --retry-delay 2 "$BASE/health" -o health.json
+          node -e 'const j=require("./health.json");if(!j.ok||j.service!=="harleyspws-api")process.exit(1);console.log("PASS health:",j.service)'
+      - name: Check built-in station list
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://harleyspws-api.noseeasauras.workers.dev"
+          curl -fsS --retry 2 "$BASE/api/pws/search?list=1" -o stations.json
+          node -e 'const j=require("./stations.json");if(!Array.isArray(j.stations)||j.stations.length<10)process.exit(1);console.log("PASS station list:",j.stations.length,"stations")'
+      - name: Check live Harley conditions
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://harleyspws-api.noseeasauras.workers.dev"
+          curl -fsS --max-time 60 -A "HarleysPWS/1.0 (jdxlabs.us)" -H "Content-Type: application/json" -X POST "$BASE/api/pws" --data '{"station":"harley","part":"main"}' -o main.json
+          node -e 'const j=require("./main.json");if(!j.view||!j.view.current||!Array.isArray(j.view.current.rows)||!j.view.current.rows.length) {console.error(JSON.stringify(j).slice(0,800));process.exit(1)} console.log("PASS live conditions:",j.view.current.heading,"-",j.view.current.rows.length,"rows; API",j.ms,"ms")'
+      - name: Check all four regional sections
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://harleyspws-api.noseeasauras.workers.dev"
+          curl -fsS --max-time 60 -A "HarleysPWS/1.0 (jdxlabs.us)" -H "Content-Type: application/json" -X POST "$BASE/api/pws" --data '{"part":"regions"}' -o regions.json
+          node -e 'const j=require("./regions.json");if(!Array.isArray(j.view?.regions)||j.view.regions.length!==4||j.view.regions.some(r=>!Array.isArray(r.stations)||!r.stations.length)){console.error(JSON.stringify(j).slice(0,1000));process.exit(1)}console.log("PASS regional data:",j.view.regions.map(r=>r.key+":"+r.stations.length).join(", "))'
+      - name: Check station search
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://harleyspws-api.noseeasauras.workers.dev"
+          curl -fsS --max-time 60 -A "HarleysPWS/1.0 (jdxlabs.us)" -H "Content-Type: application/json" -X POST "$BASE/api/pws/search" --data '{"q":"Greensboro"}' -o search.json
+          node -e 'const j=require("./search.json");if(!Array.isArray(j.groups)||typeof j.count!=="number"){console.error(JSON.stringify(j).slice(0,1000));process.exit(1)}console.log("PASS Greensboro search:",j.count,"matches;",Array.isArray(j.live)?j.live.length+" live Ambient stations":j.live===null?"place lookup unavailable":"no live stations")'
