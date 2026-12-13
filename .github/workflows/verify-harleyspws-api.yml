@@ -41,7 +41,8 @@ jobs:
           set -euo pipefail
           BASE="https://harleyspws-api.noseeasauras.workers.dev"
           for REGION in triad triangle mountain coastal; do
-            curl -fsS --max-time 45 -A "HarleysPWS/1.0 (jdxlabs.us)" -H "Content-Type: application/json" -X POST "$BASE/api/pws" --data "{\\"part\\":\\"regions\\",\\"regions\\":[\\"$REGION\\"]}" -o "region-$REGION.json"
+            PAYLOAD=$(printf '{"part":"regions","regions":["%s"]}' "$REGION")
+            curl -fsS --max-time 45 -A "HarleysPWS/1.0 (jdxlabs.us)" -H "Content-Type: application/json" -X POST "$BASE/api/pws" --data "$PAYLOAD" -o "region-$REGION.json"
             REGION="$REGION" node -e 'const j=require("./region-"+process.env.REGION+".json");const r=j.view?.regions?.[0];if(!r||r.key!==process.env.REGION||!Array.isArray(r.stations)||!r.stations.length){console.error(JSON.stringify(j).slice(0,1000));process.exit(1)}console.log("PASS region:",r.key,r.stations.length,"stations")'
           done
       - name: Check station search
