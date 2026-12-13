@@ -1,4 +1,4 @@
-name: "Publish private radar V2 over-the-air update"
+name: "[DISABLED] Publish private radar V2 over-the-air update"
 
 # Dec 7 2026 (Jonathan): over-the-air updates for the My Mobile Radar MapLibre V2 preview app run
 # here, on this PUBLIC repo's free runners, not in the private repo's Actions. Same pattern as the
@@ -8,7 +8,8 @@ name: "Publish private radar V2 over-the-air update"
 # the temporary runner: the public log shows only pass or fail per step. No source, keys or bundle
 # ever lands here. Cloudflare keys come from the private radar repo's private/CLOUDFLARE-KEYS.md,
 # cloudflare-deploy.env, or repo secrets (same order as the worker-preview workflow).
-# Manual: Actions, Publish private radar V2 over-the-air update, Run workflow.
+# Disabled Dec 13 2026: Cloudflare Workers Builds now publishes and verifies this OTA.
+# Retained for rollback history. Remove the job-level guard only if Cloudflare publishing must be rolled back.
 
 on:
   workflow_dispatch:
@@ -36,6 +37,7 @@ env:
 
 jobs:
   publish:
+    if: ${{ false }} # Cloudflare Workers Builds is the sole active OTA publisher.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
