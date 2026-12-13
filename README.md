@@ -63,9 +63,16 @@ The one fine-grained token behind `RADAR_REPO_TOKEN` should list `radar`, `score
 
 Workflow **Publish private Harley's PWS over-the-air update** sends JavaScript-only updates for the native Harley's PWS app from the private `noseeasauras/blendedforecast` repo (default ref `native-app-pws`, folder `native-pws/`): typecheck, preflight (stops if a native change needs a new APK), expo export, then deploys the `harleyspws-updates` Cloudflare Worker with the key from the private repo's `private/CLOUDFLARE-KEYS.md` and checks the new update is live. Output is withheld from the public log. On the phone: Menu, Update. Token: `HARLEYSPWS_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN`.
 
-## AI Studio server deploy (added Dec 8 2026)
+## AI Studio Cloudflare deployments (updated Dec 13 2026)
 
-Workflow **Deploy private AI Studio server** deploys only the Cloudflare Worker `ai-studio` from the private `noseeasauras/ai-studio` repo. Manual only. It uses `AISTUDIO_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN` (read access is enough). Command output is withheld from the public log.
+Cloudflare Workers Builds is now the authoritative automatic deployment system for both AI Studio Workers, connected directly to private `noseeasauras/ai-studio` on `main`:
+
+- `ai-studio` API Worker: root directory `/`; watches `src/**`, `public/**`, `wrangler.jsonc` and root package manifests; deploys with Wrangler.
+- `ai-studio-updates` OTA Worker: root directory `/mobile`; watches `mobile/**` and `services/ai-studio-updates/**`; runs install, typecheck, native compatibility preflight, Expo Android export and manifest generation, then deploys the separate OTA Worker.
+- The two Workers have independent path filters and build triggers. OTA-only changes do not redeploy the API Worker.
+- The existing **Deploy private AI Studio server** Actions workflow is retained only as an emergency fallback. Do not use it for routine deployment.
+
+AI Studio's Android APK is a separate artifact. This repository does not currently have an AI Studio APK build workflow; do not substitute Chat Smartly's APK workflow or trigger an APK build without Jonathan's explicit approval.
 
 ## Chat Smartly server and app updates (added Dec 8 2026)
 
