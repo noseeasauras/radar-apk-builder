@@ -1,7 +1,10 @@
-name: Update private AI Studio app (over the air)
+name: "[DISABLED] Update private AI Studio app (over the air)"
 
 # Publishes AI Studio's JavaScript update from the PRIVATE noseeasauras/ai-studio repo (main) to the
 # "ai-studio-updates" Worker. Public repo: command output stays on the temporary runner. Manual only.
+# Disabled Dec 13 2026: Cloudflare Workers Builds (ai-studio-updates, root /mobile, private ai-studio main)
+# now builds and publishes this OTA. Retained for rollback history. Remove the job-level guard only if
+# Cloudflare publishing must be rolled back, and stop the Cloudflare auto-build first so two publishers never race.
 
 on:
   workflow_dispatch:
@@ -15,6 +18,7 @@ concurrency:
 
 jobs:
   publish:
+    if: ${{ false }} # Cloudflare Workers Builds is the sole active OTA publisher.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
