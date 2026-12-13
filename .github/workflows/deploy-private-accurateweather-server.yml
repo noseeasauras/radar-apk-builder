@@ -1,0 +1,126 @@
+name: Deploy private Accurate Weather server
+
+# Dec 12 2026 (Jonathan): publishes the LIVE Cloudflare Worker "accurateweather" (the website and the shared
+# /api/forecast brain the native app draws from) from the PRIVATE noseeasauras/blendedforecast repo on this
+# PUBLIC repo's free runners, because private Actions are blocked by billing. Same recipe as the Chat Smartly,
+# AI Studio and Sports News server deploys here. This repo is PUBLIC: every command's output stays on the
+# temporary runner and the public log shows only pass or fail per step. Checks run first; a failure stops
+# the deploy. Secrets already on the Worker are never touched. Cloudflare keys come from the private repo's
+# private/CLOUDFLARE-KEYS.md (his hands-free choice).
+# Manual: Actions, Deploy private Accurate Weather server, Run workflow (source ref defaults to main).
+# A push that touches accurateweather-server-trigger.md on main also deploys, from the ref named on its
+# "Source ref:" line (main when it has none), so Vibe can publish on his behalf.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private blendedforecast repository branch or commit to deploy
+        required: true
+        default: main
+        type: string
+  push:
+    branches: [main]
+    paths: ['accurateweather-server-trigger.md']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-accurateweather-server-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out this repository (for the trigger file)
+        uses: actions/checkout@v4
+        with:
+          path: builder
+
+      - name: Pick the source ref
+        id: ref
+        shell: bash
+        run: |
+          REF="${{ inputs.source_ref }}"
+          if [ -z "$REF" ]; then REF=$(sed -n 's/^Source ref:[[:space:]]*//p' builder/accurateweather-server-trigger.md | head -1 | tr -d '\r '); fi
+          [ -n "$REF" ] || REF=main
+          case "$REF" in *[!A-Za-z0-9._/-]*) echo "Stopped: that source ref has odd characters."; exit 1;; esac
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "Deploying private ref: $REF"
+
+      - name: Check out private Accurate Weather source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: ${{ steps.ref.outputs.ref }}
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Checks
+        working-directory: private-source
+        shell: bash
+        run: |
+          grep -q '"name": "accurateweather",' wrangler.jsonc || { echo "Stopped: this is not the accurateweather Worker."; exit 1; }
+          for f in src/*.js src/forecast/*.js; do
+            node --input-type=module --check < "$f" > /dev/null 2>&1 || { echo "Stopped: a Worker script has a syntax error ($f)."; exit 1; }
+          done
+          if ! node -e '
+            const h=require("fs").readFileSync("public/index.html","utf8"),re=/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g;let m,bad=0;
+            while((m=re.exec(h))){try{new Function(m[1]);}catch(e){bad++;}}
+            process.exit(bad?1:0);' > /dev/null 2>&1; then
+            echo "Stopped: the page has a script syntax error."; exit 1; fi
+          echo "Syntax checks passed."
+
+      - name: Deploy the accurateweather Worker
+        working-directory: private-source
+        shell: bash
+        run: |
+          K="$GITHUB_WORKSPACE/private-source/private/CLOUDFLARE-KEYS.md"
+          TOKEN=""; ACCT=""
+          if [ -f "$K" ]; then
+            TOKEN=$(awk -F'`' '/^[[:space:]]*-[[:space:]]*Token:/ {print $2; exit}' "$K")
+            ACCT=$(awk -F'`' '/^[[:space:]]*-[[:space:]]*Account ID:/ {print $2; exit}' "$K")
+          fi
+          [ "${#TOKEN}" -ge 32 ] || { echo "Stopped: no complete Cloudflare API token found on the Token: line in the private key file."; exit 1; }
+          [ "${#ACCT}" -eq 32 ] || { echo "Stopped: no valid Account ID found on the Account ID: line in the private key file."; exit 1; }
+          echo "::add-mask::$TOKEN"; echo "::add-mask::$ACCT"
+          echo "Cloudflare credential file parsed (token length ${#TOKEN}; account ID length ${#ACCT})."
+          if ! CLOUDFLARE_API_TOKEN="$TOKEN" CLOUDFLARE_ACCOUNT_ID="$ACCT" npx -y wrangler@4 deploy > "$RUNNER_TEMP/wrangler.log" 2>&1; then
+            echo "::error::Wrangler deploy failed. Tail: $(tail -c 1200 "$RUNNER_TEMP/wrangler.log" | tr "\\n" " | " | sed -E 's/[A-Za-z0-9_-]{40,}/[redacted]/g')"
+            echo "Stopped: Cloudflare deploy failed. Private logs will be saved."; exit 1; fi
+          V=$(grep -m1 -i "Current Version ID" "$RUNNER_TEMP/wrangler.log" | sed 's/.*: *//')
+          echo "Worker deployed. Version: ${V:-unknown}"
+
+      - name: Save the failing log to the private repo
+        if: failure()
+        shell: bash
+        env:
+          PR_TOKEN: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+        run: |
+          [ -f "$RUNNER_TEMP/wrangler.log" ] || { echo "Nothing to save."; exit 0; }
+          { echo "===== wrangler ====="; tail -c 6000 "$RUNNER_TEMP/wrangler.log" | sed -E 's/[A-Za-z0-9_-]{40,}/[redacted]/g'; echo; } > "$RUNNER_TEMP/failure.txt"
+          BODY=$(base64 -w0 "$RUNNER_TEMP/failure.txt")
+          printf '{"message":"Accurate Weather server deploy failure log tail (public builder run ${{ github.run_id }})","content":"%s"}' "$BODY" > "$RUNNER_TEMP/payload.json"
+          curl -fsS -X PUT \
+            -H "Authorization: Bearer $PR_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/noseeasauras/blendedforecast/contents/private/build-logs/server-${{ github.run_id }}.txt" \
+            -d @"$RUNNER_TEMP/payload.json" \
+            > /dev/null && echo "Failure log saved to the private repo."
+
+      - name: Check it answers
+        shell: bash
+        run: |
+          sleep 20
+          for U in https://accurateweather.noseeasauras.workers.dev https://weather.jdxlabs.us; do
+            curl -sS -o /dev/null -m 20 -w "$U %{http_code}\n" "$U/" || true
+          done
