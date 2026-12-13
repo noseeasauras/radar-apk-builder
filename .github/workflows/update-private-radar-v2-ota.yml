@@ -62,7 +62,7 @@ jobs:
         shell: bash
         run: |
           [ -f jdx.app.json ] || { echo "Stopped: no native app folder at this source ref."; exit 1; }
-          if ! npm install --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1; then
+          if ! npm install --no-audit --no-fund --legacy-peer-deps > "$RUNNER_TEMP/npm.log" 2>&1; then
             echo "Stopped: dependency installation failed. Private logs were withheld."; exit 1; fi
           echo "Dependencies installed."
       - name: Typecheck
