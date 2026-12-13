@@ -40,8 +40,10 @@ jobs:
         run: |
           set -euo pipefail
           BASE="https://harleyspws-api.noseeasauras.workers.dev"
-          curl -fsS --max-time 60 -A "HarleysPWS/1.0 (jdxlabs.us)" -H "Content-Type: application/json" -X POST "$BASE/api/pws" --data '{"part":"regions"}' -o regions.json
-          node -e 'const j=require("./regions.json");if(!Array.isArray(j.view?.regions)||j.view.regions.length!==4||j.view.regions.some(r=>!Array.isArray(r.stations)||!r.stations.length)){console.error(JSON.stringify(j).slice(0,1000));process.exit(1)}console.log("PASS regional data:",j.view.regions.map(r=>r.key+":"+r.stations.length).join(", "))'
+          for REGION in triad triangle mountain coastal; do
+            curl -fsS --max-time 45 -A "HarleysPWS/1.0 (jdxlabs.us)" -H "Content-Type: application/json" -X POST "$BASE/api/pws" --data "{\\"part\\":\\"regions\\",\\"regions\\":[\\"$REGION\\"]}" -o "region-$REGION.json"
+            REGION="$REGION" node -e 'const j=require("./region-"+process.env.REGION+".json");const r=j.view?.regions?.[0];if(!r||r.key!==process.env.REGION||!Array.isArray(r.stations)||!r.stations.length){console.error(JSON.stringify(j).slice(0,1000));process.exit(1)}console.log("PASS region:",r.key,r.stations.length,"stations")'
+          done
       - name: Check station search
         shell: bash
         run: |
