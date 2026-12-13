@@ -5,3 +5,5 @@
 **Dec 13 2026 (4:50 PM ET) - fallback publish of maplibre-v2 commit 183b094** (Jonathan chose the GitHub fallback after Cloudflare did not publish it). Fixes the Mesoscale panel typecheck error from 8ab255a, so the 3:45 PM changes ship. No native files changed.
 
 Dec 13 2026 (4:58 PM ET): first fallback run stopped at Install dependencies (ERESOLVE peer conflict on the runner). Workflow now installs with --legacy-peer-deps, the same flag the Cloudflare build uses; re-running for 183b094.
+
+Dec 13 2026 (5:05 PM ET): publishing maplibre-v2 with county and state lines restored to 3.3 and 3.8 (Jonathan found the thicker lines too much).
