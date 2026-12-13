@@ -1,1 +1,2 @@
 One-time live check of Harley's PWS API Worker endpoints.
+Re-run after enabling the Worker workers.dev subdomain.
