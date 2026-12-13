@@ -8,3 +8,4 @@ Purpose: publish the Dec 12 Accurate Weather 10-day blend fixes (half-day lows, 
 OTA run: trigger after fixing Cloudflare token parsing. The builder must read the credential from the explicit `- Token:` line, not the explanatory comment containing the `cfat_` prefix. The failure-log step now runs after Cloudflare deploy so future deploy failures are captured privately.
 
 Publish run (Dec 12 2026 late): native app Day and Night numbers now average only NWS, NBM and RRFS (atmos.ts). Source branch: native-app, commit 6db543713e9c00d17740a2665271c37dc65cb515.
+- Dec 12 2026: measurable-only precipitation wording, intensity by amount, richer dry days
