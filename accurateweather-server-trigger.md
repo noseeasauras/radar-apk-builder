@@ -4,4 +4,4 @@ Pushing a change to this file on main runs **Deploy private Accurate Weather ser
 `accurateweather` Cloudflare Worker (website plus the shared /api/forecast brain) from the private
 `noseeasauras/blendedforecast` repo on this public repo's free runners.
 
-Source ref: main
+Source ref: average-blend-fix
