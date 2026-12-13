@@ -1,4 +1,4 @@
-name: "Publish private Accurate Weather over-the-air update"
+name: "[DISABLED] Publish private Accurate Weather over-the-air update"
 
 # Dec 12 2026 (Jonathan): over-the-air updates for the native Accurate Weather app run here, on this PUBLIC
 # repo's free runners, not in the private repo's Actions. Same steps as blendedforecast's
@@ -10,6 +10,10 @@ name: "Publish private Accurate Weather over-the-air update"
 # A push that touches accurateweather-ota-trigger.md on main also publishes (radar-v2 trigger pattern,
 # Jonathan's go Dec 12 2026), so Vibe can run the OTA on his behalf. The source ref stays native-app.
 # Manual: Actions, Publish private Accurate Weather over-the-air update, Run workflow.
+# Disabled Dec 13 2026: Cloudflare Workers Builds now publishes this OTA (native-app branch, build of
+# commit e4d13c6, runtime 1.0.0, accurateweather-updates Worker). Retained for rollback history.
+# Remove the job-level guard only if Cloudflare publishing must be rolled back, and stop the Cloudflare
+# auto-build first so two publishers never race.
 
 on:
   workflow_dispatch:
@@ -35,6 +39,7 @@ env:
 
 jobs:
   publish:
+    if: ${{ false }} # Cloudflare Workers Builds is the sole active OTA publisher.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
