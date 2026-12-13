@@ -1,4 +1,4 @@
-name: "[DISABLED] Publish private radar V2 over-the-air update"
+name: "[TEMPORARY FALLBACK] Publish private radar V2 over-the-air update"
 
 # Dec 7 2026 (Jonathan): over-the-air updates for the My Mobile Radar MapLibre V2 preview app run
 # here, on this PUBLIC repo's free runners, not in the private repo's Actions. Same pattern as the
@@ -37,7 +37,7 @@ env:
 
 jobs:
   publish:
-    if: ${{ false }} # Cloudflare Workers Builds is the sole active OTA publisher.
+    # Re-enabled Dec 13 2026 (Jonathan's go, ~4:46 PM ET): the Cloudflare build did not publish commit 183b094 (maplibre-v2), so this fallback runs it once.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
