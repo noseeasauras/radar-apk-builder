@@ -4,9 +4,13 @@ name: Build private JDX Messages APK
 # noseeasauras/jdx-messages repo on this PUBLIC repo's free runners, signs it with the app's own key, publishes the
 # APK to the private repo's android-apk-native branch, and (unless turned off) publishes the over-the-air update
 # to the "jdx-messages-updates" Cloudflare Worker that the app checks. Output stays on the temporary runner: the
-# public log shows only pass or fail. No source, keystore, password or key lands here. Manual only.
+# public log shows only pass or fail. No source, keystore, password or key lands here.
+# Manual: Actions, Run workflow. Or push a change to .triggers/jdxmessages-build to build main and publish the update.
 
 on:
+  push:
+    branches: [main]
+    paths: [".triggers/jdxmessages-build"]
   workflow_dispatch:
     inputs:
       source_ref:
@@ -41,7 +45,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: noseeasauras/jdx-messages
-          ref: ${{ inputs.source_ref }}
+          ref: ${{ inputs.source_ref || 'main' }}
           token: ${{ secrets.JDXMESSAGES_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
           path: private-source
           persist-credentials: false
@@ -119,7 +123,7 @@ jobs:
       # The Worker deploy key lives in the AI Studio private repo, which this token already covers,
       # so it is read here on the runner and never copied anywhere.
       - name: Check out the Cloudflare deploy key
-        if: ${{ inputs.publish_update }}
+        if: ${{ github.event_name == 'push' || inputs.publish_update }}
         uses: actions/checkout@v4
         with:
           repository: noseeasauras/ai-studio
@@ -130,13 +134,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        if: ${{ inputs.publish_update }}
+        if: ${{ github.event_name == 'push' || inputs.publish_update }}
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
       - name: Publish the over-the-air update
-        if: ${{ inputs.publish_update }}
+        if: ${{ github.event_name == 'push' || inputs.publish_update }}
         working-directory: private-source/services/jdx-messages-updates
         shell: bash
         env:
@@ -163,7 +167,7 @@ jobs:
           echo "Update published."
 
       - name: Check the update answers
-        if: ${{ inputs.publish_update }}
+        if: ${{ github.event_name == 'push' || inputs.publish_update }}
         shell: bash
         run: |
           sleep 15
