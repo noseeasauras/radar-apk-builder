@@ -9,3 +9,5 @@ OTA run: trigger after fixing Cloudflare token parsing. The builder must read th
 
 Publish run (Dec 12 2026 late): native app Day and Night numbers now average only NWS, NBM and RRFS (atmos.ts). Source branch: native-app, commit 6db543713e9c00d17740a2665271c37dc65cb515.
 - Dec 12 2026: measurable-only precipitation wording, intensity by amount, richer dry days
+
+Dec 14 2026: shared navy palette OTA (native-app).
