@@ -1,0 +1,67 @@
+name: Deploy weatherflow relay Worker
+
+# Deploys the "harleyspws-api" Worker from the PRIVATE noseeasauras/blendedforecast repo (workers/weatherflow only).
+# Public repo: command output stays on the temporary runner. Manual only. The Cloudflare deploy key is read from the
+# private Chat-Smartly repo's deploy file, the same way the sports news deploy does.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-weatherflow-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out Worker source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: main
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out deploy keys
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: main
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: keys
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Deploy
+        shell: bash
+        run: |
+          node --check source/workers/weatherflow/worker.js > "$RUNNER_TEMP/check.log" 2>&1 || { echo "Stopped: syntax check failed."; exit 1; }
+          read_key() { grep -m1 "^$1=" keys/private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          (cd source/workers/weatherflow && npx -y wrangler@4 deploy --keep-vars > "$RUNNER_TEMP/deploy.log" 2>&1) || { echo "Stopped: Cloudflare deploy failed."; exit 1; }
+          sleep 10
+          BASE="https://weatherflow.noseeasauras.workers.dev"
+          curl -fsS "$BASE/tempest/current" | grep -q '"obs"' || { echo "Stopped: the relay did not return current readings after deploy."; exit 1; }
+          echo "Relay deployed and returning current readings."
+
+      - name: Check the Tempest history loads
+        shell: bash
+        run: |
+          BASE="https://weatherflow.noseeasauras.workers.dev"
+          N=$(date +%s)
+          curl -fsS "$BASE/tempest/history?start=$((N-7200))&end=$((N-300))" -o hist.json || { echo "History still refused."; exit 1; }
+          grep -q '"obs"' hist.json || { echo "History came back without readings."; exit 1; }
+          echo "Tempest history is loading."
