@@ -1,0 +1,66 @@
+name: Deploy Harley's PWS API Worker
+
+# Deploys the "harleyspws-api" Worker from the PRIVATE noseeasauras/blendedforecast repo (workers/harleyspws-api only).
+# Public repo: command output stays on the temporary runner. Manual only. The Cloudflare deploy key is read from the
+# private Chat-Smartly repo's deploy file, the same way the sports news deploy does.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-harleyspws-api-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out Worker source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: main
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out deploy keys
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: main
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: keys
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Deploy
+        shell: bash
+        run: |
+          node --check source/workers/harleyspws-api/worker.js > "$RUNNER_TEMP/check.log" 2>&1 || { echo "Stopped: syntax check failed."; exit 1; }
+          read_key() { grep -m1 "^$1=" keys/private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          (cd source/workers/harleyspws-api && npx -y wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1) || { echo "Stopped: Cloudflare deploy failed."; exit 1; }
+          sleep 10
+          BASE="https://harleyspws-api.noseeasauras.workers.dev"
+          curl -fsS "$BASE/health" | grep -q '"ok":true' || { echo "Stopped: the Worker did not answer after deploy."; exit 1; }
+          echo "Harley's PWS API Worker deployed and answering."
+
+      - name: Check Harley's own Tempest readings come through
+        shell: bash
+        run: |
+          BASE="https://harleyspws-api.noseeasauras.workers.dev"
+          curl -fsS -A "HarleysPWS/1.0.0 (Android; JDX Labs native app)" "$BASE/api/pws?station=harley&part=main" -o main.json
+          if grep -q "Model estimate" main.json; then echo "Gust still a model estimate: Tempest not reaching the Worker."; exit 1; fi
+          echo "Tempest readings present (no model-estimate gust)."
