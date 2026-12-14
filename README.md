@@ -77,3 +77,7 @@ AI Studio's Android APK is a separate artifact. This repository does not current
 ## Chat Smartly server and app updates (added Dec 8 2026)
 
 **Deploy private Chat Smartly server** deploys the live `chatsmartly` Worker after all tests pass. **Update private Chat Smartly app (over the air)** publishes the app's `mobile/` changes to `chatsmartly-updates`. Both are manual and use `CHATSMARTLY_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN`.
+
+## JDX Messages native APK and in-app updates (added Dec 14 2026)
+
+Workflow **Build private JDX Messages APK** builds the private `noseeasauras/jdx-messages` repo (a fork of Fossify Messages, native Kotlin, default ref `main`), signs it with `android/signing/jdxmessages.keystore`, checks the package (`us.jdxlabs.messages`), signature and SMS/network permissions, publishes `JDXMessages.apk` to that repo's `android-apk-native` branch, and, unless **publish_update** is turned off, publishes the over-the-air update to the `jdx-messages-updates` Cloudflare Worker. The app checks that Worker (`latest.json`), downloads the APK, verifies its SHA-256 and installs it through Android's installer. Version code is 1000 + this workflow's run number. Token: `JDXMESSAGES_REPO_TOKEN` if set, otherwise `RADAR_REPO_TOKEN` (needs Contents: Read and write on `jdx-messages`). The Cloudflare deploy key is read on the runner from the AI Studio private repo, so no new secret is needed.
