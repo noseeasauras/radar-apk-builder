@@ -11,3 +11,4 @@ Publish run (Dec 12 2026 late): native app Day and Night numbers now average onl
 - Dec 12 2026: measurable-only precipitation wording, intensity by amount, richer dry days
 
 Dec 14 2026: shared navy palette OTA (native-app).
+2026-12-14 17:34:19
