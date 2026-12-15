@@ -1,6 +1,6 @@
 name: Build private JDX Messages APK
 
-# Dec 14 2026 (Jonathan): builds JDX Messages (private fork of Fossify Messages, native Kotlin) from the PRIVATE
+# Dec 14 2026 (Jonathan): builds Smart Messages (private fork of Partisan-SMS / QKSMS, native Kotlin) from the PRIVATE
 # noseeasauras/jdx-messages repo on this PUBLIC repo's free runners, signs it with the app's own key, publishes the
 # APK to the private repo's android-apk-native branch, and (unless turned off) publishes the over-the-air update
 # to the "jdx-messages-updates" Cloudflare Worker that the app checks. Output stays on the temporary runner: the
@@ -50,11 +50,19 @@ jobs:
           path: private-source
           persist-credentials: false
 
+      # Partisan-SMS uses Android Gradle plugin 3.5.4 and Gradle 6.7.1, which need Java 8.
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "8"
+
+      - name: Install the Android 29 SDK pieces
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-29" "build-tools;29.0.3" > "$RUNNER_TEMP/sdk.log" 2>&1 || { echo "Build stopped: could not install the Android 29 SDK."; exit 1; }
+          echo "Android 29 SDK ready."
 
       - name: Cache Gradle downloads
         uses: actions/cache@v4
@@ -62,11 +70,12 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: jdxmessages-${{ runner.os }}-gradle-${{ hashFiles('private-source/**/*.gradle.kts', 'private-source/gradle/libs.versions.toml', 'private-source/gradle/wrapper/gradle-wrapper.properties') }}
+          key: jdxmessages-${{ runner.os }}-gradle-${{ hashFiles('private-source/**/build.gradle', 'private-source/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             jdxmessages-${{ runner.os }}-gradle-
 
       - name: Build the signed release APK
+        id: build
         working-directory: private-source
         shell: bash
         run: |
@@ -74,30 +83,44 @@ jobs:
           PASS="$(cat android/signing/keystore-password.txt 2>/dev/null)"
           [ -n "$PASS" ] || { echo "Build stopped: keystore password file not found in the private repo."; exit 1; }
           echo "::add-mask::$PASS"
-          export SIGNING_STORE_FILE="$GITHUB_WORKSPACE/private-source/android/signing/jdxmessages.keystore"
-          export SIGNING_STORE_PASSWORD="$PASS" SIGNING_KEY_ALIAS=jdxmessages SIGNING_KEY_PASSWORD="$PASS"
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          cp android/signing/smartmessages.keystore keystore
+          export CI=true keystore_password="$PASS" key_alias=smartmessages key_password="$PASS"
           chmod +x gradlew
-          if ! ./gradlew --no-daemon --max-workers=2 assembleFossRelease > "$RUNNER_TEMP/gradle.log" 2>&1; then
-            echo "Build stopped: Android release build failed. Private build logs were withheld."; exit 1; fi
+          if ! ./gradlew --no-daemon --max-workers=2 assembleNoAnalyticsRelease > "$RUNNER_TEMP/gradle.log" 2>&1; then
+            echo "Build stopped: Android release build failed. The log tail was saved to the private repo's build-log branch."; exit 1; fi
           echo "Signed release APK built (version code $JDX_VERSION_CODE)."
+
+      # A failed build saves the end of its log to the PRIVATE repo only, so it can be read and fixed.
+      - name: Save the build log privately on failure
+        if: ${{ failure() }}
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.JDXMESSAGES_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+        run: |
+          [ -f "$RUNNER_TEMP/gradle.log" ] || exit 0
+          mkdir "$RUNNER_TEMP/logpub" && cd "$RUNNER_TEMP/logpub"
+          tail -n 400 "$RUNNER_TEMP/gradle.log" > build-log.txt
+          git init -q -b build-log
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git add . && git commit -q -m "Build log, run ${GITHUB_RUN_NUMBER}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/noseeasauras/jdx-messages.git" build-log > /dev/null 2>&1 || true
 
       - name: Verify package, signature and permissions
         shell: bash
         run: |
-          APK=$(ls private-source/app/build/outputs/apk/foss/release/*.apk 2>/dev/null | grep -v unsigned | head -1)
+          APK=$(ls private-source/presentation/build/outputs/apk/noAnalytics/release/*.apk 2>/dev/null | grep -v unsigned | head -1)
           [ -n "$APK" ] || { echo "Build stopped: no signed APK found."; exit 1; }
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           "$BT/aapt" dump badging "$APK" > "$RUNNER_TEMP/badging.txt" 2>&1
-          grep -q "package: name='us.jdxlabs.messages'" "$RUNNER_TEMP/badging.txt" || { echo "Build stopped: wrong package name."; exit 1; }
+          grep -q "package: name='us.jdxlabs.smartmessages'" "$RUNNER_TEMP/badging.txt" || { echo "Build stopped: wrong package name."; exit 1; }
           for p in INTERNET REQUEST_INSTALL_PACKAGES READ_SMS SEND_SMS RECEIVE_SMS; do
             grep -q "uses-permission: name='android.permission.$p'" "$RUNNER_TEMP/badging.txt" || { echo "Build stopped: $p missing from the APK."; exit 1; }
           done
           "$BT/apksigner" verify "$APK" > /dev/null 2>&1 || { echo "Build stopped: APK signature does not verify."; exit 1; }
           A=$("$BT/apksigner" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest:/{print $NF; exit}' | tr -d ': ' | tr a-z A-Z)
           PASS="$(cat private-source/android/signing/keystore-password.txt)"
-          E=$(keytool -list -v -keystore private-source/android/signing/jdxmessages.keystore -alias jdxmessages -storepass "$PASS" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)
-          [ -n "$A" ] && [ "$A" = "$E" ] || { echo "Build stopped: signing certificate does not match the JDX Messages key."; exit 1; }
+          E=$(keytool -list -v -keystore private-source/android/signing/smartmessages.keystore -alias smartmessages -storepass "$PASS" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)
+          [ -n "$A" ] && [ "$A" = "$E" ] || { echo "Build stopped: signing certificate does not match the Smart Messages key."; exit 1; }
           VN=$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/badging.txt" | head -1)
           VC=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" "$RUNNER_TEMP/badging.txt" | head -1)
           echo "$VN" > "$RUNNER_TEMP/vn.txt"; echo "$VC" > "$RUNNER_TEMP/vc.txt"
