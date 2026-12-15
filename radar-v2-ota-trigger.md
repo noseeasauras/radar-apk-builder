@@ -7,3 +7,5 @@
 Dec 13 2026 (4:58 PM ET): first fallback run stopped at Install dependencies (ERESOLVE peer conflict on the runner). Workflow now installs with --legacy-peer-deps, the same flag the Cloudflare build uses; re-running for 183b094.
 
 Dec 13 2026 (5:05 PM ET): publishing maplibre-v2 with county and state lines restored to 3.3 and 3.8 (Jonathan found the thicker lines too much).
+
+Dec 15 2026 (~3:50 AM ET): emergency fallback publish of maplibre-v2 (head 3a135514). Cloudflare Workers Builds has not published since the Dec 14 3:40 PM ET manifest (last good build 0399cc69); every push after that went out but nothing deployed, and the stale TV Doppler test imports that broke builds from c062b030 on were fixed in c6666d2f (full local suite green: level3Data 9/9 with the real KATX fixture, radar-raster/Smoothing/TvDoppler/Loop/mrmsOverview 37/37, radar-mode + settings 19/19). This run publishes the whole queued batch (Raw data rename, 70-mile search radius, Lanczos smoothing) or saves its failing log to the private repo for diagnosis.
