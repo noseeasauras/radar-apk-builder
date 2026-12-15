@@ -88,6 +88,8 @@ jobs:
           cp android/signing/smartmessages.keystore keystore
           export CI=true keystore_password="$PASS" key_alias=smartmessages key_password="$PASS"
           chmod +x gradlew
+          # The runner's new NDK has no toolchains this old AGP can use for stripping; hide it so stripping is skipped.
+          unset ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK_LATEST_HOME ANDROID_NDK
           if ! ./gradlew --no-daemon --max-workers=2 assembleNoAnalyticsRelease > "$RUNNER_TEMP/gradle.log" 2>&1; then
             echo "Build stopped: Android release build failed. The log tail was saved to the private repo's build-log branch."; exit 1; fi
           echo "Signed release APK built (version code $JDX_VERSION_CODE)."
