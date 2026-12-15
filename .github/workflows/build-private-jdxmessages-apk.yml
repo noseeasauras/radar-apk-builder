@@ -200,3 +200,18 @@ jobs:
           sleep 15
           curl -fsS -o /dev/null -w "latest.json %{http_code}\n" https://jdx-messages-updates.noseeasauras.workers.dev/latest.json
           curl -fsSI -o /dev/null -w "apk %{http_code}\n" https://jdx-messages-updates.noseeasauras.workers.dev/JDXMessages.apk
+
+      - name: Check the rewrite route answers
+        shell: bash
+        run: |
+          KEY=$(grep -o 'KEY = "[0-9a-f]*"' private-source/presentation/src/main/java/com/moez/QKSMS/rewrite/RewriteClient.kt | grep -o '"[0-9a-f]*"' | tr -d '"')
+          for mode in rewrite more_casual; do
+            code=$(curl -sS -o "$RUNNER_TEMP/rw.json" -w "%{http_code}" -X POST https://chatsmartly.noseeasauras.workers.dev/api/internal/sm-rewrite \
+              -H "content-type: application/json" -H "x-sm-key: $KEY" \
+              --data '{"mode":"'$mode'","original":"go a head and order me the the usual usual, im running lake","text":"Hey, I am running late, order me the usual.","version":2}')
+            has=$(python3 -c "import json;print('text' if json.load(open('$RUNNER_TEMP/rw.json')).get('text') else 'no text')")
+            echo "rewrite route $mode: HTTP $code, $has"
+            [ "$code" = "200" ] && [ "$has" = "text" ] || exit 1
+          done
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST https://chatsmartly.noseeasauras.workers.dev/api/internal/sm-rewrite -H "x-sm-key: wrong" --data '{}')
+          echo "wrong key: HTTP $code"; [ "$code" = "403" ]
