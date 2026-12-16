@@ -45,6 +45,16 @@ jobs:
             curl -fsS --max-time 45 -A "HarleysPWS/1.0 (jdxlabs.us)" -H "Content-Type: application/json" -X POST "$BASE/api/pws" --data "$PAYLOAD" -o "region-$REGION.json"
             REGION="$REGION" node -e 'const j=require("./region-"+process.env.REGION+".json");const r=j.view?.regions?.[0];if(!r||r.key!==process.env.REGION||!Array.isArray(r.stations)||!r.stations.length){console.error(JSON.stringify(j).slice(0,1000));process.exit(1)}console.log("PASS region:",r.key,r.stations.length,"stations")'
           done
+      - name: Check a tapped card loads current conditions
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://harleyspws-api.noseeasauras.workers.dev"
+          for NAME in "Kernersville, 4th of July Park" "High Point (WeatherBug)" "Greensboro, A&T University (ECONet)"; do
+            PAYLOAD=$(NAME="$NAME" node -e 'console.log(JSON.stringify({part:"main",station:{name:process.env.NAME,region:"triad",url:null}}))')
+            curl -fsS --max-time 60 -A "HarleysPWS/1.0 (jdxlabs.us)" -H "Content-Type: application/json" -X POST "$BASE/api/pws" --data "$PAYLOAD" -o tap.json
+            NAME="$NAME" node -e 'const j=require("./tap.json");const c=j.view&&j.view.current;const rows=(c&&c.rows)||[];const get=(l)=>(rows.find(r=>r.label===l)||{}).value;console.log("TAP",process.env.NAME,"| heading:",c&&c.heading,"| temp:",get("Temperature"),"| dew:",get("Dew point"))'
+          done
       - name: Check station search
         shell: bash
         run: |
