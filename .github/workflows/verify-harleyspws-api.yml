@@ -43,7 +43,7 @@ jobs:
           for REGION in triad triangle mountain coastal; do
             PAYLOAD=$(printf '{"part":"regions","regions":["%s"]}' "$REGION")
             curl -fsS --max-time 45 -A "HarleysPWS/1.0 (jdxlabs.us)" -H "Content-Type: application/json" -X POST "$BASE/api/pws" --data "$PAYLOAD" -o "region-$REGION.json"
-            REGION="$REGION" node -e 'const j=require("./region-"+process.env.REGION+".json");const r=j.view?.regions?.[0];if(!r||r.key!==process.env.REGION||!Array.isArray(r.stations)||!r.stations.length){console.error(JSON.stringify(j).slice(0,1000));process.exit(1)}console.log("PASS region:",r.key,r.stations.length,"stations")'
+            REGION="$REGION" node -e 'const j=require("./region-"+process.env.REGION+".json");const r=j.view?.regions?.[0];if(!r||r.key!==process.env.REGION||!Array.isArray(r.stations)||!r.stations.length){console.error(JSON.stringify(j).slice(0,1000));process.exit(1)}console.log("PASS region:",r.key,r.stations.length,"stations");for(const x of r.stations)console.log("ROW",x.name,"|",x.text)'
           done
       - name: Check a tapped card loads current conditions
         shell: bash
