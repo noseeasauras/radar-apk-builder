@@ -61,6 +61,10 @@ jobs:
           npx -y wrangler@4 deploy > "$RUNNER_TEMP/updates.log" 2>&1 || { echo "Stopped: updates deploy failed."; exit 1; }
           echo "Both Workers deployed."
 
+      - name: Try the live data sources
+        working-directory: private-source/chat-smarter
+        run: node server/live-check.mjs 2>/dev/null
+
       - name: Check it answers and is locked
         shell: bash
         run: |
