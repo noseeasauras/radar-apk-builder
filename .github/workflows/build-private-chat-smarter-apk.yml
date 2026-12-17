@@ -1,6 +1,6 @@
 name: Build private Chat Smarter APK
 
-# Builds Chat Smarter (deepseek-chat/mobile) from the PRIVATE noseeasauras/ai-studio repo. Signed with the AI Studio
+# Builds Chat Smarter (chat-smarter/mobile) from the PRIVATE noseeasauras/ai-studio repo. Signed with the AI Studio
 # key under its own package ID. Output stays on the runner; the APK goes back to the private repo. Manual only.
 
 on:
