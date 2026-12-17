@@ -1,6 +1,6 @@
-name: Deploy private DeepSeek Chat
+name: Deploy private Chat Smarter
 
-# Deploys the "deepseek-chat" and "deepseek-chat-updates" Workers from the deepseek-chat folder of the PRIVATE
+# Deploys the "chat-smarter" and "chat-smarter-updates" Workers from the chat-smarter folder of the PRIVATE
 # noseeasauras/ai-studio repo. It never deploys ai-studio. This repo is PUBLIC: output stays on the runner. Manual only.
 
 on:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: private-deepseek-chat-deploy
+  group: private-chat-smarter-deploy
   cancel-in-progress: false
 
 jobs:
@@ -31,10 +31,10 @@ jobs:
           node-version: "22"
 
       - name: Test and build the app update
-        working-directory: private-source/deepseek-chat
+        working-directory: private-source/chat-smarter
         shell: bash
         run: |
-          grep -q '"name": "deepseek-chat",' wrangler.jsonc || { echo "Stopped: wrong Worker."; exit 1; }
+          grep -q '"name": "chat-smarter",' wrangler.jsonc || { echo "Stopped: wrong Worker."; exit 1; }
           node server/test.mjs > "$RUNNER_TEMP/test.log" 2>&1 || { echo "Stopped: server tests failed."; exit 1; }
           cd mobile
           for c in "npm ci --no-audit --no-fund" "npx tsc --noEmit" "npx expo export --platform android --output-dir dist" "node scripts/publish-update.mjs"; do
@@ -43,7 +43,7 @@ jobs:
           echo "Tests and update build passed."
 
       - name: Deploy both Workers
-        working-directory: private-source/deepseek-chat
+        working-directory: private-source/chat-smarter
         shell: bash
         run: |
           read_key() { grep -m1 "^$1=" ../private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
@@ -53,6 +53,10 @@ jobs:
           echo "::add-mask::$CLOUDFLARE_API_TOKEN"
           echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           npx -y wrangler@4 deploy > "$RUNNER_TEMP/server.log" 2>&1 || { echo "Stopped: server deploy failed."; exit 1; }
+          LIST="$(npx -y wrangler@4 secret list 2>/dev/null)" || { echo "Stopped: could not list secrets."; exit 1; }
+          if ! grep -q '"ENC_KEY"' <<< "$LIST"; then
+            openssl rand -base64 32 | npx -y wrangler@4 secret put ENC_KEY > "$RUNNER_TEMP/secret.log" 2>&1 || { echo "Stopped: could not create the encryption secret."; exit 1; }
+          fi
           cd updates
           npx -y wrangler@4 deploy > "$RUNNER_TEMP/updates.log" 2>&1 || { echo "Stopped: updates deploy failed."; exit 1; }
           echo "Both Workers deployed."
@@ -61,7 +65,7 @@ jobs:
         shell: bash
         run: |
           sleep 20
-          B=https://deepseek-chat.noseeasauras.workers.dev
+          B=https://chat-smarter.noseeasauras.workers.dev
           curl -fsS -o /dev/null -w "health %{http_code}\n" $B/api/health
           code=$(curl -s -o /dev/null -w "%{http_code}" $B/api/state)
           [ "$code" = 401 ] || { echo "Stopped: the server is not locked ($code)."; exit 1; }

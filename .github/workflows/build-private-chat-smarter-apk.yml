@@ -1,6 +1,6 @@
-name: Build private DeepSeek Chat APK
+name: Build private Chat Smarter APK
 
-# Builds DeepSeek Chat (deepseek-chat/mobile) from the PRIVATE noseeasauras/ai-studio repo. Signed with the AI Studio
+# Builds Chat Smarter (deepseek-chat/mobile) from the PRIVATE noseeasauras/ai-studio repo. Signed with the AI Studio
 # key under its own package ID. Output stays on the runner; the APK goes back to the private repo. Manual only.
 
 on:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: private-deepseek-chat-apk
+  group: private-chat-smarter-apk
   cancel-in-progress: false
 
 jobs:
@@ -39,7 +39,7 @@ jobs:
           node-version: "22"
           # Dec 7 2026 (speed pass): npm's own download cache between runs (free on public runners).
           cache: npm
-          cache-dependency-path: private-source/deepseek-chat/mobile/package-lock.json
+          cache-dependency-path: private-source/chat-smarter/mobile/package-lock.json
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -57,12 +57,12 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: deepseek-${{ runner.os }}-gradle-${{ hashFiles('private-source/deepseek-chat/mobile/package-lock.json') }}
+          key: chatsmarter-${{ runner.os }}-gradle-${{ hashFiles('private-source/chat-smarter/mobile/package-lock.json') }}
           restore-keys: |
-            deepseek-${{ runner.os }}-gradle-
+            chatsmarter-${{ runner.os }}-gradle-
 
       - name: Install and typecheck
-        working-directory: private-source/deepseek-chat/mobile
+        working-directory: private-source/chat-smarter/mobile
         shell: bash
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
@@ -73,7 +73,7 @@ jobs:
           echo "Install and TypeScript passed."
 
       - name: Generate the Android project
-        working-directory: private-source/deepseek-chat/mobile
+        working-directory: private-source/chat-smarter/mobile
         shell: bash
         run: |
           export CS_VERSION_CODE=$GITHUB_RUN_NUMBER
@@ -83,7 +83,7 @@ jobs:
           echo "Android project generated; permissions and signing checked."
 
       - name: Build the signed release APK
-        working-directory: private-source/deepseek-chat/mobile/android
+        working-directory: private-source/chat-smarter/mobile/android
         shell: bash
         run: |
           export CS_VERSION_CODE=$GITHUB_RUN_NUMBER
@@ -100,7 +100,7 @@ jobs:
       - name: Verify signature, bundle
         shell: bash
         run: |
-          APK=$(ls private-source/deepseek-chat/mobile/android/app/build/outputs/apk/release/app-release*.apk 2>/dev/null | grep -v unsigned | head -1)
+          APK=$(ls private-source/chat-smarter/mobile/android/app/build/outputs/apk/release/app-release*.apk 2>/dev/null | grep -v unsigned | head -1)
           [ -n "$APK" ] || { echo "Build stopped: no signed APK found."; exit 1; }
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           unzip -l "$APK" | grep -q 'assets/index.android.bundle' || { echo "Build stopped: the APK is missing its JavaScript bundle."; exit 1; }
@@ -109,7 +109,7 @@ jobs:
           PASS="$(cat private-source/android/signing/keystore-password.txt)"
           E=$(keytool -list -v -keystore private-source/android/signing/aistudio.keystore -alias aistudio -storepass "$PASS" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)
           [ -n "$A" ] && [ "$A" = "$E" ] || { echo "Build stopped: signing certificate does not match the AI Studio key."; exit 1; }
-          cp "$APK" "$RUNNER_TEMP/DeepSeekChat.apk"
+          cp "$APK" "$RUNNER_TEMP/ChatSmarter.apk"
           echo "Signature (AI Studio key), bundle verified."
 
       - name: Publish the APK to the private repo
@@ -119,11 +119,11 @@ jobs:
         run: |
           SHA=$(git -C private-source rev-parse --short=12 HEAD)
           mkdir "$RUNNER_TEMP/pub" && cd "$RUNNER_TEMP/pub"
-          cp "$RUNNER_TEMP/DeepSeekChat.apk" .
+          cp "$RUNNER_TEMP/ChatSmarter.apk" .
           echo "Native build $SHA (Expo, public builder run ${GITHUB_RUN_NUMBER}, version code ${GITHUB_RUN_NUMBER}), $(date -u +%FT%TZ)" > BUILD.txt
-          git init -q -b deepseek-chat-apk
+          git init -q -b chat-smarter-apk
           git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
           git add . && git commit -q -m "Native APK from $SHA"
-          if ! git push -q -f "https://x-access-token:${TOKEN}@github.com/noseeasauras/ai-studio.git" deepseek-chat-apk > /dev/null 2>&1; then
+          if ! git push -q -f "https://x-access-token:${TOKEN}@github.com/noseeasauras/ai-studio.git" chat-smarter-apk > /dev/null 2>&1; then
             echo "Build stopped: could not publish to the private repo (check the token's access to noseeasauras/ai-studio)."; exit 1; fi
-          echo "APK published to the deepseek-chat-apk branch of the private AI Studio repo."
+          echo "APK published to the chat-smarter-apk branch of the private AI Studio repo."
