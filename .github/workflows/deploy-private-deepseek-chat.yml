@@ -1,0 +1,68 @@
+name: Deploy private DeepSeek Chat
+
+# Deploys the "deepseek-chat" and "deepseek-chat-updates" Workers from the deepseek-chat folder of the PRIVATE
+# noseeasauras/ai-studio repo. It never deploys ai-studio. This repo is PUBLIC: output stays on the runner. Manual only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-deepseek-chat-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/ai-studio
+          ref: main
+          token: ${{ secrets.AISTUDIO_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Test and build the app update
+        working-directory: private-source/deepseek-chat
+        shell: bash
+        run: |
+          grep -q '"name": "deepseek-chat",' wrangler.jsonc || { echo "Stopped: wrong Worker."; exit 1; }
+          node server/test.mjs > "$RUNNER_TEMP/test.log" 2>&1 || { echo "Stopped: server tests failed."; exit 1; }
+          cd mobile
+          for c in "npm ci --no-audit --no-fund" "npx tsc --noEmit" "npx expo export --platform android --output-dir dist" "node scripts/publish-update.mjs"; do
+            $c > "$RUNNER_TEMP/build.log" 2>&1 || { echo "Stopped: the app update build failed. Private logs were withheld."; exit 1; }
+          done
+          echo "Tests and update build passed."
+
+      - name: Deploy both Workers
+        working-directory: private-source/deepseek-chat
+        shell: bash
+        run: |
+          read_key() { grep -m1 "^$1=" ../private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          npx -y wrangler@4 deploy > "$RUNNER_TEMP/server.log" 2>&1 || { echo "Stopped: server deploy failed."; exit 1; }
+          cd updates
+          npx -y wrangler@4 deploy > "$RUNNER_TEMP/updates.log" 2>&1 || { echo "Stopped: updates deploy failed."; exit 1; }
+          echo "Both Workers deployed."
+
+      - name: Check it answers and is locked
+        shell: bash
+        run: |
+          sleep 20
+          B=https://deepseek-chat.noseeasauras.workers.dev
+          curl -fsS -o /dev/null -w "health %{http_code}\n" $B/api/health
+          code=$(curl -s -o /dev/null -w "%{http_code}" $B/api/state)
+          [ "$code" = 401 ] || { echo "Stopped: the server is not locked ($code)."; exit 1; }
+          echo "locked without a password: yes"
