@@ -61,6 +61,18 @@ jobs:
           npx -y wrangler@4 deploy > "$RUNNER_TEMP/updates.log" 2>&1 || { echo "Stopped: updates deploy failed."; exit 1; }
           echo "Both Workers deployed."
 
+      - name: Ask the real model 30 questions
+        working-directory: private-source/chat-smarter
+        shell: bash
+        continue-on-error: true
+        run: |
+          read_key() { grep -m1 "^$1=" ../private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          node server/eval.mjs 2>/dev/null | grep -E "^(real-question|model calls)"
+
       - name: Try the live data sources
         working-directory: private-source/chat-smarter
         run: node server/live-check.mjs 2>/dev/null
