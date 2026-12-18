@@ -1,6 +1,6 @@
-name: Build private Chat Smarter APK
+name: "Build private Let's Chat APK"
 
-# Builds Chat Smarter (chat-smarter/mobile) from the PRIVATE noseeasauras/ai-studio repo. Signed with the AI Studio
+# Builds Let's Chat, called Chat Smarter until Dec 17 2026 (chat-smarter/mobile) from the PRIVATE noseeasauras/ai-studio repo. Signed with the AI Studio
 # key under its own package ID. Output stays on the runner; the APK goes back to the private repo. Manual only.
 
 on:
@@ -109,7 +109,7 @@ jobs:
           PASS="$(cat private-source/android/signing/keystore-password.txt)"
           E=$(keytool -list -v -keystore private-source/android/signing/aistudio.keystore -alias aistudio -storepass "$PASS" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)
           [ -n "$A" ] && [ "$A" = "$E" ] || { echo "Build stopped: signing certificate does not match the AI Studio key."; exit 1; }
-          cp "$APK" "$RUNNER_TEMP/ChatSmarter.apk"
+          cp "$APK" "$RUNNER_TEMP/LetsChat.apk"
           echo "Signature (AI Studio key), bundle verified."
 
       - name: Publish the APK to the private repo
@@ -119,7 +119,7 @@ jobs:
         run: |
           SHA=$(git -C private-source rev-parse --short=12 HEAD)
           mkdir "$RUNNER_TEMP/pub" && cd "$RUNNER_TEMP/pub"
-          cp "$RUNNER_TEMP/ChatSmarter.apk" .
+          cp "$RUNNER_TEMP/LetsChat.apk" .
           echo "Native build $SHA (Expo, public builder run ${GITHUB_RUN_NUMBER}, version code ${GITHUB_RUN_NUMBER}), $(date -u +%FT%TZ)" > BUILD.txt
           git init -q -b chat-smarter-apk
           git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"

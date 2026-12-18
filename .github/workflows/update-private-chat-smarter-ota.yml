@@ -1,0 +1,63 @@
+name: "Update private Let's Chat app (over the air)"
+
+# Publishes Let's Chat's JavaScript update (called Chat Smarter until Dec 17 2026) from the PRIVATE noseeasauras/ai-studio repo
+# (chat-smarter/mobile, main) to the "chat-smarter-updates" Worker. Public repo: command output stays on the temporary runner.
+# Manual only. It only reaches phones that have the matching APK (runtime version in app.config.ts).
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private ai-studio repository branch or commit
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-chat-smarter-ota
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out private source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/ai-studio
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.AISTUDIO_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: private-source/chat-smarter/mobile/package-lock.json
+
+      - name: Build the update
+        working-directory: private-source/chat-smarter/mobile
+        shell: bash
+        run: |
+          for c in "npm ci --no-audit --no-fund" "npx tsc --noEmit" "npx expo export --platform android --output-dir dist" "node scripts/publish-update.mjs"; do
+            $c > "$RUNNER_TEMP/build.log" 2>&1 || { echo "Stopped: the update build failed. Private logs were withheld."; exit 1; }
+          done
+          echo "Update built."
+
+      - name: Deploy to Cloudflare
+        working-directory: private-source/chat-smarter/updates
+        shell: bash
+        run: |
+          read_key() { grep -m1 "^$1=" ../../private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          npx -y wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1 || { echo "Stopped: Cloudflare deploy failed."; exit 1; }
+          echo "Update published."

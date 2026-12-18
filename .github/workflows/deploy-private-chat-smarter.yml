@@ -1,6 +1,6 @@
-name: Deploy private Chat Smarter
+name: "Deploy private Let's Chat"
 
-# Deploys the "chat-smarter" and "chat-smarter-updates" Workers from the chat-smarter folder of the PRIVATE
+# Deploys the "chat-smarter" Worker (the server; app updates have their own workflow) from the chat-smarter folder of the PRIVATE
 # noseeasauras/ai-studio repo. It never deploys ai-studio. This repo is PUBLIC: output stays on the runner. Manual only.
 
 on:
@@ -57,9 +57,9 @@ jobs:
           if ! grep -q '"ENC_KEY"' <<< "$LIST"; then
             openssl rand -base64 32 | npx -y wrangler@4 secret put ENC_KEY > "$RUNNER_TEMP/secret.log" 2>&1 || { echo "Stopped: could not create the encryption secret."; exit 1; }
           fi
-          cd updates
-          npx -y wrangler@4 deploy > "$RUNNER_TEMP/updates.log" 2>&1 || { echo "Stopped: updates deploy failed."; exit 1; }
-          echo "Both Workers deployed."
+          # Dec 17 2026: the updates Worker is no longer redeployed here. Redeploying it from the repo (where its public folder
+          # is empty) would wipe the app update the "Update private Let's Chat app (over the air)" workflow published.
+          echo "Server deployed."
 
       - name: Ask the real model 30 questions
         working-directory: private-source/chat-smarter
