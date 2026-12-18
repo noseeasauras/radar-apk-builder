@@ -17,6 +17,16 @@ on:
         required: true
         default: fossify
         type: string
+      publish_update:
+        description: Also publish this build as the over-the-air update
+        required: true
+        default: true
+        type: boolean
+      notes:
+        description: Short update note shown in the app (optional)
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -124,3 +134,49 @@ jobs:
           if ! git push -q -f "https://x-access-token:${TOKEN}@github.com/noseeasauras/jdx-messages.git" android-apk-fossify > /dev/null 2>&1; then
             echo "Build stopped: could not publish to the private repo."; exit 1; fi
           echo "APK published to the android-apk-fossify branch of the private JDX Messages repo."
+
+      # The Worker deploy key lives in the AI Studio private repo, which this token already covers, so it is read
+      # here on the runner and never copied anywhere. The app's built-in updater checks this Worker.
+      - name: Check out the Cloudflare deploy key
+        if: ${{ github.event_name == 'push' || inputs.publish_update }}
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/ai-studio
+          ref: main
+          token: ${{ secrets.AISTUDIO_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: cf-source
+          sparse-checkout: private/cloudflare-deploy.env
+          persist-credentials: false
+
+      - name: Set up Node.js
+        if: ${{ github.event_name == 'push' || inputs.publish_update }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Publish the over-the-air update
+        if: ${{ github.event_name == 'push' || inputs.publish_update }}
+        working-directory: private-source/services/jdx-messages-updates
+        shell: bash
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          read_key() { grep -m1 "^$1=" "$GITHUB_WORKSPACE/cf-source/private/cloudflare-deploy.env" | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          cp "$RUNNER_TEMP/JDXMessages.apk" public/JDXMessages.apk
+          HASH=$(sha256sum public/JDXMessages.apk | cut -d' ' -f1)
+          VC=$(cat "$RUNNER_TEMP/vc.txt"); VN=$(cat "$RUNNER_TEMP/vn.txt")
+          python3 - "$VC" "$VN" "$HASH" "$NOTES" <<'PY'
+          import json, sys
+          vc, vn, h, notes = sys.argv[1:5]
+          json.dump({"versionCode": int(vc), "versionName": vn,
+                     "apkUrl": "https://jdx-messages-updates.noseeasauras.workers.dev/JDXMessages.apk",
+                     "sha256": h, "notes": notes}, open("public/latest.json", "w"))
+          PY
+          if ! npx -y wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1; then
+            echo "Stopped: Cloudflare deploy failed. Private logs were withheld."; exit 1; fi
+          echo "Update published."
