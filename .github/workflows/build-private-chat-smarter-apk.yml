@@ -80,7 +80,11 @@ jobs:
           if ! npx expo prebuild --platform android --no-install --clean > "$RUNNER_TEMP/prebuild.log" 2>&1; then
             echo "Build stopped: Android project generation failed. Private build logs were withheld."; exit 1; fi
           grep -q "jdxRelease" android/app/build.gradle || { echo "Build stopped: release signing not wired."; exit 1; }
-          echo "Android project generated; permissions and signing checked."
+          # Dec 17 2026: the assistant pop-up's native files (kept in git, because prebuild wipes android/ each time)
+          node native-assistant/apply.mjs || { echo "Build stopped: could not add the assistant pop-up files."; exit 1; }
+          grep -q "BIND_VOICE_INTERACTION" android/app/src/main/AndroidManifest.xml || { echo "Build stopped: assistant not registered."; exit 1; }
+          grep -q "AssistantPackage" android/app/src/main/java/dev/workers/noseeasauras/chatsmarter/MainApplication.kt || { echo "Build stopped: assistant bridge not registered."; exit 1; }
+          echo "Android project generated; permissions, signing and assistant pop-up checked."
 
       - name: Build the signed release APK
         working-directory: private-source/chat-smarter/mobile/android
@@ -94,6 +98,8 @@ jobs:
           export CS_KEYSTORE_FILE="$KS" CS_KEYSTORE_PASSWORD="$PASS" CS_KEY_ALIAS=aistudio CS_KEY_PASSWORD="$PASS"
           chmod +x gradlew
           if ! ./gradlew --no-daemon --max-workers=2 assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a > "$RUNNER_TEMP/gradle.log" 2>&1; then
+            # Only compiler errors in the assistant pop-up files are shown (file, line, message); everything else stays private.
+            grep -E '^e: .*/assistant/' "$RUNNER_TEMP/gradle.log" | sed -E 's|^e: .*/assistant/||' | head -15 | while IFS= read -r l; do echo "::error::assistant: $l"; done
             echo "Build stopped: Android release build failed. Private build logs were withheld."; exit 1; fi
           echo "Signed release APK built."
 
