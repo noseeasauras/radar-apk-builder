@@ -1,0 +1,83 @@
+name: Test Chat Smarter nearby places
+
+# TEMPORARY. Adds a gated test route to a COPY of the Chat Smarter server code (never committed), deploys it, asks it to look for fast
+# food within 9 miles of home with OpenStreetMap (several services) and Bing, prints what each found, then republishes the server
+# from the clean code. No keys are printed. This repo is PUBLIC, so only business names and distances reach the log.
+# Manual only. Delete this file after the test.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-chat-smarter-deploy
+  cancel-in-progress: false
+
+jobs:
+  places:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/ai-studio
+          ref: main
+          token: ${{ secrets.AISTUDIO_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Add the temporary route and deploy
+        working-directory: private-source/chat-smarter
+        shell: bash
+        run: |
+          grep -q '"name": "chat-smarter",' wrangler.jsonc || { echo "Stopped: wrong Worker."; exit 1; }
+          python3 ../tools/places-compare/add-route.py server/worker.js
+          node server/test.mjs > "$RUNNER_TEMP/test.log" 2>&1 || { echo "Stopped: server tests failed."; exit 1; }
+          read_key() { grep -m1 "^$1=" ../private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          npx -y wrangler@4 deploy > "$RUNNER_TEMP/server.log" 2>&1 || { echo "Stopped: server deploy failed."; exit 1; }
+          echo "Server deployed with the test route."
+
+      - name: Ask the server to look for fast food within 9 miles
+        working-directory: private-source/chat-smarter
+        shell: bash
+        run: |
+          SK="$(grep -m1 '"SIGN_KEY"' wrangler.jsonc | sed 's/.*"SIGN_KEY": *"\([^"]*\)".*/\1/')"
+          [ -n "$SK" ] || { echo "Stopped: no sign key."; exit 1; }
+          echo "::add-mask::$SK"
+          sleep 20
+          code=$(curl -sS --max-time 90 -H "x-deploy-check: $SK" "https://chat-smarter.noseeasauras.workers.dev/api/deploy-check/places?lat=36.173856&lon=-79.703484&near=Greensboro%2C%20North%20Carolina&q=find%20fast%20food%20restaurants%20within%209%20miles%20of%20me" -o "$RUNNER_TEMP/places.json" -w "%{http_code}")
+          echo "route answered $code"
+          [ "$code" = 200 ] || { echo "Stopped: the test route did not answer."; exit 1; }
+
+      - name: Show what each source found
+        working-directory: private-source/tools/places-compare
+        shell: bash
+        run: node report.mjs "$RUNNER_TEMP/places.json"
+
+      - name: Republish the server from the clean code
+        if: always()
+        working-directory: private-source/chat-smarter
+        shell: bash
+        run: |
+          git checkout -- server/worker.js
+          grep -q "deploy-check" server/worker.js && { echo "Stopped: the test route is still in the code."; exit 1; }
+          read_key() { grep -m1 "^$1=" ../private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          npx -y wrangler@4 deploy > "$RUNNER_TEMP/server.log" 2>&1 || { echo "Stopped: server deploy failed."; exit 1; }
+          sleep 20
+          code=$(curl -s -o /dev/null -w "%{http_code}" https://chat-smarter.noseeasauras.workers.dev/api/deploy-check/places)
+          echo "test route now answers $code (401 means closed)"
+          echo "::notice title=Cleanup::The test route answers $code after the clean republish (401 means closed)."
