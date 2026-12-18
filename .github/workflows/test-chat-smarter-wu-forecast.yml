@@ -1,7 +1,7 @@
-name: Test Chat Smarter Weather Underground 10-day
+name: Test Chat Smarter Weather Underground 5-day
 
 # TEMPORARY. Deploys the "chat-smarter" Worker from the PRIVATE noseeasauras/ai-studio repo, asks it for the Weather Underground
-# 10-day forecast using the key already saved in the app, and prints the forecast as a notice. The key is never printed.
+# 5-day forecast using the key already saved in the app, and prints the forecast as a notice. The key is never printed.
 # This repo is PUBLIC, so only weather text goes to the log. Manual only. Delete this file after the test.
 
 on:
@@ -46,7 +46,7 @@ jobs:
           npx -y wrangler@4 deploy > "$RUNNER_TEMP/server.log" 2>&1 || { echo "Stopped: server deploy failed."; exit 1; }
           echo "Server deployed."
 
-      - name: Fetch the 10-day forecast
+      - name: Fetch the 5-day forecast
         working-directory: private-source/chat-smarter
         shell: bash
         run: |
@@ -65,17 +65,20 @@ jobs:
             else if (!j.reached) out.push("The server could not reach Weather Underground.");
             else if (j.status !== 200) out.push("Weather Underground answered " + j.status + ": " + JSON.stringify(j.body).slice(0, 400));
             else {
-              const b = j.body, n = (b.dayOfWeek || []).length;
-              out.push("Weather Underground 10-day forecast for Reedy Fork (" + n + " days)");
+              const b = j.body, n = (b.dayOfWeek || []).length, dp = b.daypart?.[0] || {};
+              const v = (x) => (x === null || x === undefined ? "none" : x);
+              out.push("Weather Underground 5-day forecast for Reedy Fork (" + n + " days)");
               for (let i = 0; i < n; i++) {
-                const d = String(b.validTimeLocal?.[i] || "").slice(0, 10);
-                const dp = b.daypart?.[0] || {};
-                out.push([b.dayOfWeek[i] + " " + d + ": high " + (b.temperatureMax?.[i] ?? "none") + ", low " + (b.temperatureMin?.[i] ?? "none"),
-                  "day: " + (dp.narrative?.[i * 2] ?? "none"), "night: " + (dp.narrative?.[i * 2 + 1] ?? "none"),
-                  "rain chance day " + (dp.precipChance?.[i * 2] ?? "none") + ", night " + (dp.precipChance?.[i * 2 + 1] ?? "none")].join(" | "));
+                out.push("");
+                out.push(b.dayOfWeek[i] + " " + String(b.validTimeLocal?.[i] || "").slice(0, 10) + ": high " + v(b.temperatureMax?.[i]) + ", low " + v(b.temperatureMin?.[i]) + ", sunrise " + String(b.sunriseTimeLocal?.[i] || "").slice(11, 16) + ", sunset " + String(b.sunsetTimeLocal?.[i] || "").slice(11, 16) + ", moon " + v(b.moonPhase?.[i]));
+                for (const k of [i * 2, i * 2 + 1]) {
+                  if (dp.daypartName?.[k] == null && dp.narrative?.[k] == null) { out.push("  (this part is not listed)"); continue; }
+                  out.push("  " + v(dp.daypartName?.[k]) + ": " + v(dp.wxPhraseLong?.[k]) + ", temp " + v(dp.temperature?.[k]) + ", feels like heat index " + v(dp.temperatureHeatIndex?.[k]) + " wind chill " + v(dp.temperatureWindChill?.[k]) + ", wind " + v(dp.windDirectionCardinal?.[k]) + " " + v(dp.windSpeed?.[k]) + " mph, " + v(dp.windPhrase?.[k]) + ", humidity " + v(dp.relativeHumidity?.[k]) + ", clouds " + v(dp.cloudCover?.[k]) + ", rain chance " + v(dp.precipChance?.[k]) + " (" + v(dp.precipType?.[k]) + "), rain " + v(dp.qpf?.[k]) + " in, snow " + v(dp.qpfSnow?.[k]) + " in, thunder " + v(dp.thunderCategory?.[k]) + ", UV " + v(dp.uvDescription?.[k]));
+                  out.push("    " + v(dp.narrative?.[k]));
+                }
               }
             }
           } catch (e) { out.push("Could not read the answer: " + String(e.message).slice(0, 100)); }
-          console.log("::notice title=WU 10-day::" + enc(out.join("\n")));
+          console.log("::notice title=WU 5-day::" + enc(out.join("\n")));
           EOF
           node "$RUNNER_TEMP/show.mjs" "$RUNNER_TEMP/wu.json"
