@@ -1,0 +1,46 @@
+name: Point jdxlabs.us at the playground site
+
+# One-time switch (Jonathan, Dec 19 2026): moves jdxlabs.us and www.jdxlabs.us onto the jdx-playground Worker.
+# The old radar Worker keeps its own workers.dev address for its APIs; the app-only subdomains still forward to jdxlabs.us.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out deploy keys
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: keys
+      - name: Attach the domain
+        run: |
+          read_key() { grep -m1 "^$1=" keys/private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"; ACCT="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          echo "::add-mask::$TOKEN"; echo "::add-mask::$ACCT"
+          [ -n "$TOKEN" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" "$@"; }
+          ZONE=$(api "https://api.cloudflare.com/client/v4/zones?name=jdxlabs.us" | python3 -c 'import sys,json; r=json.load(sys.stdin).get("result") or []; print(r[0]["id"] if r else "")')
+          [ -n "$ZONE" ] || { echo "Stopped: could not find the jdxlabs.us zone with this key."; exit 1; }
+          echo "::add-mask::$ZONE"
+          for H in jdxlabs.us www.jdxlabs.us; do
+            OUT=$(api -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACCT/workers/domains" \
+              --data "{\"hostname\":\"$H\",\"service\":\"jdx-playground\",\"environment\":\"production\",\"zone_id\":\"$ZONE\"}")
+            echo "$H: $(echo "$OUT" | python3 -c 'import sys,json; r=json.load(sys.stdin); print("attached" if r.get("success") else "FAILED " + json.dumps(r.get("errors"))[:300])')"
+            echo "$OUT" | grep -q '"success":true' || exit 1
+          done
+      - name: Check the live address
+        run: |
+          sleep 15
+          UA="Mozilla/5.0 (Linux; Android 15; Pixel 11) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36"
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" -H 'Accept: text/html' https://jdxlabs.us/)
+          LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -A "$UA" -H 'Accept: text/html' https://jdxlabs.us/)
+          echo "jdxlabs.us answers $CODE and sends visitors to $LOC"
+          [ "$CODE" = "302" ] && echo "$LOC" | grep -q "/login" || { echo "Stopped: jdxlabs.us is not showing the sign-in page yet."; exit 1; }
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -A 'Googlebot/2.1' https://jdxlabs.us/login)" = "403" ] || { echo "Stopped: bots are not blocked."; exit 1; }
+          echo "jdxlabs.us is live behind the sign-in page."
