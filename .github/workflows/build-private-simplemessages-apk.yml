@@ -68,22 +68,53 @@ jobs:
           restore-keys: |
             simplemessages-${{ runner.os }}-gradle-
 
+      # Release builds only. The signing key is made right here on the runner the first time and kept in the PRIVATE
+      # repo's signing-simple-messages branch, so every later build signs with the same key and updates install over
+      # each other. The key and password are masked in the log and never leave the private repo and this runner.
+      - name: Prepare the signing key
+        if: ${{ inputs.release || contains(github.event.head_commit.message, '[release]') }}
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.JDXMESSAGES_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+        run: |
+          URL="https://x-access-token:${TOKEN}@github.com/noseeasauras/jdx-messages.git"
+          SIGN="$RUNNER_TEMP/sign"
+          rm -rf "$SIGN"
+          if git clone -q --depth 1 --branch signing-simple-messages "$URL" "$SIGN" > /dev/null 2>&1; then
+            echo "Using the saved Simple Messages signing key."
+          else
+            rm -rf "$SIGN"; mkdir "$SIGN"; cd "$SIGN"
+            PASS="$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 28)"
+            echo "::add-mask::$PASS"
+            keytool -genkeypair -keystore simplemessages.keystore -alias simplemessages -keyalg RSA -keysize 2048 -validity 36500 \
+              -storepass "$PASS" -keypass "$PASS" -dname "CN=Simple Messages, O=JDX Labs" > /dev/null 2>&1 || { echo "Build stopped: could not create the signing key."; exit 1; }
+            printf '%s' "$PASS" > keystore-password.txt
+            git init -q -b signing-simple-messages
+            git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+            git add . && git commit -q -m "Simple Messages signing key"
+            git push -q "$URL" signing-simple-messages > /dev/null 2>&1 || { echo "Build stopped: could not save the signing key to the private repo."; exit 1; }
+            echo "Created and saved a new Simple Messages signing key."
+          fi
+          PASS="$(cat "$SIGN/keystore-password.txt")"
+          echo "::add-mask::$PASS"
+          {
+            echo "SM_KEYSTORE=$SIGN/simplemessages.keystore"
+            echo "SM_KEYSTORE_PASSWORD=$PASS"
+            echo "SM_KEY_ALIAS=simplemessages"
+            echo "SM_KEY_PASSWORD=$PASS"
+          } >> "$GITHUB_ENV"
+
       - name: Build the APK
         working-directory: private-source
         shell: bash
         env:
-          WANT_RELEASE: ${{ inputs.release }}
-          SIGNING_B64: ${{ secrets.SIMPLEMESSAGES_KEYSTORE_B64 }}
-          SIGNING_PASS: ${{ secrets.SIMPLEMESSAGES_KEY_PASSWORD }}
+          WANT_RELEASE: ${{ inputs.release || contains(github.event.head_commit.message, '[release]') }}
         run: |
           export JDX_VERSION_CODE=$((2000 + GITHUB_RUN_NUMBER))
           chmod +x gradlew
           TASK=assembleDebug
           if [ "$WANT_RELEASE" = "true" ]; then
-            [ -n "$SIGNING_B64" ] && [ -n "$SIGNING_PASS" ] || { echo "Build stopped: the signing secrets are not set yet."; exit 1; }
-            echo "::add-mask::$SIGNING_PASS"
-            echo "$SIGNING_B64" | base64 -d > "$RUNNER_TEMP/sm.keystore"
-            export SM_KEYSTORE="$RUNNER_TEMP/sm.keystore" SM_KEYSTORE_PASSWORD="$SIGNING_PASS" SM_KEY_ALIAS=simplemessages SM_KEY_PASSWORD="$SIGNING_PASS"
+            [ -n "$SM_KEYSTORE" ] || { echo "Build stopped: the signing key was not prepared."; exit 1; }
             TASK=assembleRelease
           fi
           if ! ./gradlew --no-daemon --max-workers=2 "$TASK" > "$RUNNER_TEMP/gradle.log" 2>&1; then
@@ -123,7 +154,7 @@ jobs:
           echo "Package, permissions and signature verified. No internet or install permission present."
 
       - name: Publish the signed APK to the private repo
-        if: ${{ inputs.release }}
+        if: ${{ inputs.release || contains(github.event.head_commit.message, '[release]') }}
         shell: bash
         env:
           TOKEN: ${{ secrets.JDXMESSAGES_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
