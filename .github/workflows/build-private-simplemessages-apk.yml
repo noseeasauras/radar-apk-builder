@@ -179,7 +179,8 @@ jobs:
             grep -q "uses-permission: name='android.permission.$p'" "$RUNNER_TEMP/badging.txt" || { echo "Build stopped: $p missing."; exit 1; }
           done
           # The rewrite key must have been built in.
-          unzip -p "$APK" classes.dex 2>/dev/null | grep -q "chatsmartly.noseeasauras.workers.dev" || { echo "Build stopped: rewrite address missing."; exit 1; }
+          N=$(unzip -p "$APK" 'classes*.dex' 2>/dev/null | grep -a -c "chatsmartly.noseeasauras.workers.dev" || true)
+          [ "${N:-0}" -gt 0 ] || { echo "Build stopped: rewrite address missing."; exit 1; }
           "$BT/apksigner" verify "$APK" > /dev/null 2>&1 || { echo "Build stopped: APK signature does not verify."; exit 1; }
           cp "$APK" "$RUNNER_TEMP/SimpleMessages.apk"
           echo "Package, permissions and signature verified. Only the expected permissions are present."
