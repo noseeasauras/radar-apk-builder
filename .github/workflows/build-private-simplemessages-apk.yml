@@ -253,3 +253,16 @@ jobs:
           sleep 15
           curl -fsS -o /dev/null -w "latest.json %{http_code}\n" https://simple-messages-updates.noseeasauras.workers.dev/latest.json
           curl -fsSI -o /dev/null -w "apk %{http_code}\n" https://simple-messages-updates.noseeasauras.workers.dev/SimpleMessages.apk
+
+      - name: Check the rewrite route answers
+        shell: bash
+        run: |
+          U=https://chatsmartly.noseeasauras.workers.dev/api/internal/sm-rewrite
+          code=$(curl -sS -o "$RUNNER_TEMP/rw.json" -w "%{http_code}" -X POST "$U" -H "content-type: application/json" -H "x-sm-key: $SM_REWRITE_KEY" \
+            --data '{"mode":"rewrite","original":"go a head and order me the the usual usual, im running lake","text":"go a head and order me the the usual usual, im running lake","version":1}')
+          has=$(python3 -c "import json;print('text' if json.load(open('$RUNNER_TEMP/rw.json')).get('text') else 'no text')")
+          echo "rewrite with the app key: HTTP $code, $has"
+          [ "$code" = "200" ] && [ "$has" = "text" ] || exit 1
+          bad=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$U" -H "x-sm-key: wrong" --data '{}')
+          echo "rewrite with a wrong key: HTTP $bad"
+          [ "$bad" = "403" ] || exit 1
