@@ -32,7 +32,7 @@ jobs:
             OUT=$(api -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACCT/workers/domains" \
               --data "{\"hostname\":\"$H\",\"service\":\"jdx-playground\",\"environment\":\"production\",\"zone_id\":\"$ZONE\",\"override_existing_origin\":true,\"override_existing_dns_record\":true}")
             echo "$H: $(echo "$OUT" | python3 -c 'import sys,json; r=json.load(sys.stdin); print("attached" if r.get("success") else "FAILED " + json.dumps(r.get("errors"))[:300])')"
-            echo "$OUT" | grep -q '"success":true' || exit 1
+            echo "$OUT" | python3 -c 'import sys,json; sys.exit(0 if json.load(sys.stdin).get("success") else 1)' || exit 1
           done
       - name: Check the live address
         run: |
