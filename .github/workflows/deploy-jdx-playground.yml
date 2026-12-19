@@ -1,0 +1,147 @@
+name: Deploy JDX playground site
+
+# Builds the family site's pages from the phone apps' own source (My HD Radar, GameDay, Accurate Weather, Harley's PWS,
+# My Sports Scores), tests them behind the real login gate, and deploys the "jdx-playground" Worker.
+# Source lives in the PRIVATE noseeasauras/blendedforecast repo, branch jdx-site, folder site/. This public repo holds
+# only this workflow. Command output stays on the temporary runner; this log shows step results only.
+#
+# Runs by itself every 15 minutes and rebuilds only the apps whose source changed since the last build, so the site
+# follows every app update. "Run workflow" forces a rebuild: apps = changed (default), all, or names like "scores gameday".
+
+on:
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: "changed, all, or app names separated by spaces (radar gameday weather pws scores)"
+        default: "changed"
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jdx-playground-deploy
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+    steps:
+      - name: Check out the site source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: jdx-site
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: src
+
+      - name: Check out deploy keys
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: main
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: keys
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Decide what changed
+        id: plan
+        shell: bash
+        working-directory: src/site
+        run: |
+          echo "::add-mask::$TOKEN"
+          npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1 || { echo "Stopped: could not install the site's tools."; exit 1; }
+          node tools/plan.mjs ${{ github.event.inputs.apps || 'changed' }}
+          if [ "$(cat plan.json)" = "{}" ]; then echo "none=true" >> "$GITHUB_OUTPUT"; echo "Nothing changed: no rebuild needed."; else echo "none=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Build the changed pages
+        if: steps.plan.outputs.none != 'true'
+        shell: bash
+        working-directory: src/site
+        run: |
+          echo "::add-mask::$TOKEN"
+          for name in $(node -e 'console.log(Object.keys(require("./plan.json")).join(" "))'); do
+            repo=$(node -e 'console.log(require("./tools/apps.json")[process.argv[1]].repo)' "$name")
+            ref=$(node -e 'console.log(require("./tools/apps.json")[process.argv[1]].ref)' "$name")
+            sha=$(node -e 'console.log(require("./plan.json")[process.argv[1]])' "$name")
+            rm -rf "$RUNNER_TEMP/app-$name"
+            git clone --quiet --depth 1 --branch "$ref" "https://x-access-token:${TOKEN}@github.com/${repo}.git" "$RUNNER_TEMP/app-$name" > /dev/null 2>&1 || { echo "Stopped: could not read $name's source."; exit 1; }
+            if node tools/build-web.mjs "$name" "$RUNNER_TEMP/app-$name" > "$RUNNER_TEMP/build-$name.log" 2>&1; then
+              node -e 'const fs=require("fs");const f="state/sync.json";const s=JSON.parse(fs.readFileSync(f));s.apps[process.argv[1]].sha=process.argv[2];fs.writeFileSync(f,JSON.stringify(s,null,2)+"\n")' "$name" "$sha"
+              echo "Built $name (${sha:0:7})."
+            else
+              echo "Stopped: the $name page did not build."; tail -n 3 "$RUNNER_TEMP/build-$name.log" | sed 's/https:\/\/x-access-token:[^@]*@/https:\/\/***@/g' | cut -c1-200; exit 1
+            fi
+          done
+
+      - name: Test every built page behind the real gate
+        if: steps.plan.outputs.none != 'true'
+        shell: bash
+        working-directory: src/site
+        run: |
+          # throwaway password used only inside this runner
+          export DEFAULT_PW="smoke-$(openssl rand -hex 8)" MASTER_PW="master-$(openssl rand -hex 8)"
+          node tools/make-hashes.mjs > .dev.vars
+          export SMOKE_DEFAULT_PW="$DEFAULT_PW"
+          npx playwright install --with-deps chromium > "$RUNNER_TEMP/pw.log" 2>&1 || { echo "Stopped: no test browser."; exit 1; }
+          (npx wrangler dev --local --port 8799 > "$RUNNER_TEMP/dev.log" 2>&1 &)
+          for i in $(seq 1 40); do curl -fs -o /dev/null -A "Mozilla/5.0" http://127.0.0.1:8799/login && break; sleep 2; done
+          BASE=http://127.0.0.1:8799 DEFAULT_PW="$DEFAULT_PW" MASTER_PW="$MASTER_PW" node tests/gate.test.mjs > "$RUNNER_TEMP/gate.log" 2>&1 && echo "Gate checks passed: $(tail -n 1 "$RUNNER_TEMP/gate.log")" || { echo "Stopped: gate checks failed."; tail -n 8 "$RUNNER_TEMP/gate.log" | cut -c1-200; exit 1; }
+          rm -rf .wrangler/state
+          pkill -f "wrangler dev" || true; sleep 2
+          (npx wrangler dev --local --port 8799 > "$RUNNER_TEMP/dev.log" 2>&1 &)
+          for i in $(seq 1 40); do curl -fs -o /dev/null -A "Mozilla/5.0" http://127.0.0.1:8799/login && break; sleep 2; done
+          BUILT=$(node -e 'console.log(Object.keys(require("./plan.json")).join(" "))')
+          BASE=http://127.0.0.1:8799 node tools/smoke.mjs $BUILT || { echo "Stopped: a page did not draw (details above)."; exit 1; }
+          pkill -f "wrangler dev" || true
+          rm -f .dev.vars; rm -rf .wrangler/state
+
+      - name: Deploy
+        if: steps.plan.outputs.none != 'true'
+        shell: bash
+        working-directory: src/site
+        run: |
+          read_key() { grep -m1 "^$1=" ../../keys/private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"; echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          npx wrangler deploy > "$RUNNER_TEMP/deploy.log" 2>&1 || { echo "Stopped: Cloudflare deploy failed."; tail -n 6 "$RUNNER_TEMP/deploy.log" | cut -c1-200; exit 1; }
+          # secrets: only salted hashes and a random signing key are stored in the private repo, never a plain password
+          node -e 'const fs=require("fs");const o={};for(const l of fs.readFileSync("../private/jdx-site-secrets.txt","utf8").split(/\r?\n/)){const i=l.indexOf("=");if(i>0)o[l.slice(0,i)]=l.slice(i+1)}fs.writeFileSync(process.env.RUNNER_TEMP+"/secrets.json",JSON.stringify(o))'
+          npx wrangler secret bulk "$RUNNER_TEMP/secrets.json" > "$RUNNER_TEMP/secrets.log" 2>&1 || { echo "Stopped: could not save the site's secrets."; exit 1; }
+          rm -f "$RUNNER_TEMP/secrets.json"
+          echo "Deployed jdx-playground."
+
+      - name: Check the live site
+        if: steps.plan.outputs.none != 'true'
+        shell: bash
+        run: |
+          BASE="https://jdx-playground.noseeasauras.workers.dev"
+          UA="Mozilla/5.0 (Linux; Android 15; Pixel 11) AppleWebKit/537.36 Chrome/140 Mobile Safari/537.36"
+          sleep 8
+          curl -fsS -A "$UA" "$BASE/robots.txt" | grep -q "Disallow: /" || { echo "Stopped: robots.txt wrong."; exit 1; }
+          curl -fsS -A "$UA" -D - -o /dev/null "$BASE/login" | grep -qi "x-robots-tag: noindex, nofollow" || { echo "Stopped: sign-in page is missing its noindex header."; exit 1; }
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -A 'Googlebot/2.1' "$BASE/login")" = "403" ] || { echo "Stopped: search bots are not blocked."; exit 1; }
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" "$BASE/")" = "302" ] || { echo "Stopped: the home page is not behind the sign-in."; exit 1; }
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" -H 'Accept: */*' "$BASE/scores/index.html")" = "401" ] || { echo "Stopped: an app file is reachable without signing in."; exit 1; }
+          echo "Live site answers: sign-in page up, robots blocked, pages locked."
+
+      - name: Save what was built
+        if: steps.plan.outputs.none != 'true'
+        shell: bash
+        working-directory: src
+        run: |
+          git config user.name "JDX site sync"; git config user.email "noreply@users.noreply.github.com"
+          git add site/public site/state site/src/backends.json
+          git diff --cached --quiet && { echo "No file changes to save."; exit 0; }
+          git commit -q -m "Site sync: rebuilt pages [skip ci]" && git push -q origin HEAD:jdx-site || { echo "Stopped: could not save the build record."; exit 1; }
+          echo "Build record saved."
