@@ -1,0 +1,140 @@
+name: Build private Simple Messages APK
+
+# Dec 19 2026 (Jonathan): builds Simple Messages, a from-scratch Kotlin texting app, from the PRIVATE
+# noseeasauras/jdx-messages repo (branch simple-messages) on this PUBLIC repo's free runners.
+# Two modes: a compile check (debug build, needs no secrets) and a signed release build (needs the signing secrets).
+# Output stays on the temporary runner: the public log shows only pass or fail. No source, key or password lands here.
+# A failed build saves the end of its log to the private repo's build-log-simple branch.
+# Manual: Actions, Run workflow. Or push a change to .triggers/simplemessages-build to run the compile check.
+
+on:
+  push:
+    branches: [main]
+    paths: [".triggers/simplemessages-build"]
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private repository branch or commit
+        required: true
+        default: simple-messages
+        type: string
+      release:
+        description: Build the signed release APK (needs the signing secrets)
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-simplemessages-build
+  cancel-in-progress: false
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out private Simple Messages source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/jdx-messages
+          ref: ${{ inputs.source_ref || 'simple-messages' }}
+          token: ${{ secrets.JDXMESSAGES_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install the Android 35 SDK pieces
+        shell: bash
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > "$RUNNER_TEMP/sdk.log" 2>&1 || { echo "Build stopped: could not install the Android 35 SDK."; exit 1; }
+          echo "Android 35 SDK ready."
+
+      - name: Cache Gradle downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: simplemessages-${{ runner.os }}-gradle-${{ hashFiles('private-source/**/*.gradle.kts', 'private-source/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            simplemessages-${{ runner.os }}-gradle-
+
+      - name: Build the APK
+        working-directory: private-source
+        shell: bash
+        env:
+          WANT_RELEASE: ${{ inputs.release }}
+          SIGNING_B64: ${{ secrets.SIMPLEMESSAGES_KEYSTORE_B64 }}
+          SIGNING_PASS: ${{ secrets.SIMPLEMESSAGES_KEY_PASSWORD }}
+        run: |
+          export JDX_VERSION_CODE=$((2000 + GITHUB_RUN_NUMBER))
+          chmod +x gradlew
+          TASK=assembleDebug
+          if [ "$WANT_RELEASE" = "true" ]; then
+            [ -n "$SIGNING_B64" ] && [ -n "$SIGNING_PASS" ] || { echo "Build stopped: the signing secrets are not set yet."; exit 1; }
+            echo "::add-mask::$SIGNING_PASS"
+            echo "$SIGNING_B64" | base64 -d > "$RUNNER_TEMP/sm.keystore"
+            export SM_KEYSTORE="$RUNNER_TEMP/sm.keystore" SM_KEYSTORE_PASSWORD="$SIGNING_PASS" SM_KEY_ALIAS=simplemessages SM_KEY_PASSWORD="$SIGNING_PASS"
+            TASK=assembleRelease
+          fi
+          if ! ./gradlew --no-daemon --max-workers=2 "$TASK" > "$RUNNER_TEMP/gradle.log" 2>&1; then
+            echo "Build stopped: the Android build failed. The log tail was saved to the private repo's build-log-simple branch."; exit 1; fi
+          echo "$TASK finished (version code $JDX_VERSION_CODE)."
+
+      - name: Save the build log privately on failure
+        if: ${{ failure() }}
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.JDXMESSAGES_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+        run: |
+          mkdir "$RUNNER_TEMP/logpub" && cd "$RUNNER_TEMP/logpub"
+          { for f in sdk gradle; do [ -f "$RUNNER_TEMP/$f.log" ] && { echo "=== $f.log (tail) ==="; tail -n 500 "$RUNNER_TEMP/$f.log"; }; done; } > build-log.txt
+          [ -s build-log.txt ] || echo "no log files were produced" > build-log.txt
+          git init -q -b build-log-simple
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git add . && git commit -q -m "Simple Messages build log, run ${GITHUB_RUN_NUMBER}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/noseeasauras/jdx-messages.git" build-log-simple > /dev/null 2>&1 || true
+
+      - name: Verify package and permissions
+        shell: bash
+        run: |
+          APK=$(ls private-source/app/build/outputs/apk/*/*.apk 2>/dev/null | grep -v unsigned | head -1)
+          [ -n "$APK" ] || { echo "Build stopped: no APK found."; exit 1; }
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          "$BT/aapt" dump badging "$APK" > "$RUNNER_TEMP/badging.txt" 2>&1
+          grep -q "package: name='us.jdxlabs.simplemessages'" "$RUNNER_TEMP/badging.txt" || { echo "Build stopped: wrong package name."; exit 1; }
+          for p in READ_SMS SEND_SMS RECEIVE_SMS READ_CONTACTS; do
+            grep -q "uses-permission: name='android.permission.$p'" "$RUNNER_TEMP/badging.txt" || { echo "Build stopped: $p missing from the APK."; exit 1; }
+          done
+          for p in INTERNET REQUEST_INSTALL_PACKAGES ACCESS_NETWORK_STATE; do
+            if grep -q "uses-permission: name='android.permission.$p'" "$RUNNER_TEMP/badging.txt"; then echo "Build stopped: $p must not be in this app."; exit 1; fi
+          done
+          "$BT/apksigner" verify "$APK" > /dev/null 2>&1 || { echo "Build stopped: APK signature does not verify."; exit 1; }
+          cp "$APK" "$RUNNER_TEMP/SimpleMessages.apk"
+          echo "Package, permissions and signature verified. No internet or install permission present."
+
+      - name: Publish the signed APK to the private repo
+        if: ${{ inputs.release }}
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.JDXMESSAGES_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+        run: |
+          SHA=$(git -C private-source rev-parse --short=12 HEAD)
+          mkdir "$RUNNER_TEMP/pub" && cd "$RUNNER_TEMP/pub"
+          cp "$RUNNER_TEMP/SimpleMessages.apk" .
+          echo "Simple Messages build from $SHA (public builder run ${GITHUB_RUN_NUMBER}), $(date -u +%FT%TZ)" > BUILD.txt
+          git init -q -b apk-simple-messages
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git add . && git commit -q -m "Simple Messages APK from $SHA"
+          if ! git push -q -f "https://x-access-token:${TOKEN}@github.com/noseeasauras/jdx-messages.git" apk-simple-messages > /dev/null 2>&1; then
+            echo "Build stopped: could not publish to the private repo."; exit 1; fi
+          echo "APK published to the apk-simple-messages branch of the private repo."
