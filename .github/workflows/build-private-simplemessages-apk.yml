@@ -45,6 +45,27 @@ jobs:
           path: private-source
           persist-credentials: false
 
+      # The rewrite buttons call the Chat Smartly rewrite route. Its access key is read here, on the runner, from the
+      # private chat-smartly repo's server settings and put into the app at build time. It is never in source or logs.
+      - name: Check out the rewrite route settings
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: main
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: rewrite-source
+          sparse-checkout: wrangler.jsonc
+          persist-credentials: false
+
+      - name: Read the rewrite access key
+        shell: bash
+        run: |
+          KEY="$(grep -o '"SM_REWRITE_KEY" *: *"[^"]*"' rewrite-source/wrangler.jsonc | sed 's/.*: *"//; s/"$//')"
+          [ -n "$KEY" ] || { echo "Build stopped: rewrite access key not found."; exit 1; }
+          echo "::add-mask::$KEY"
+          echo "SM_REWRITE_KEY=$KEY" >> "$GITHUB_ENV"
+          rm -rf rewrite-source
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -111,6 +132,8 @@ jobs:
           WANT_RELEASE: ${{ inputs.release || contains(github.event.head_commit.message, '[release]') }}
         run: |
           export JDX_VERSION_CODE=$((2000 + GITHUB_RUN_NUMBER))
+          export JDX_VERSION_NAME="1.${GITHUB_RUN_NUMBER}"
+          echo "$JDX_VERSION_CODE" > "$RUNNER_TEMP/vc.txt"; echo "$JDX_VERSION_NAME" > "$RUNNER_TEMP/vn.txt"
           chmod +x gradlew
           TASK=assembleDebug
           if [ "$WANT_RELEASE" = "true" ]; then
@@ -146,12 +169,20 @@ jobs:
           for p in READ_SMS SEND_SMS RECEIVE_SMS READ_CONTACTS; do
             grep -q "uses-permission: name='android.permission.$p'" "$RUNNER_TEMP/badging.txt" || { echo "Build stopped: $p missing from the APK."; exit 1; }
           done
-          for p in INTERNET REQUEST_INSTALL_PACKAGES ACCESS_NETWORK_STATE; do
-            if grep -q "uses-permission: name='android.permission.$p'" "$RUNNER_TEMP/badging.txt"; then echo "Build stopped: $p must not be in this app."; exit 1; fi
+          # Only these permissions may ever be in the app. Anything else stops the build.
+          ALLOWED="READ_SMS SEND_SMS RECEIVE_SMS RECEIVE_MMS RECEIVE_WAP_PUSH READ_CONTACTS POST_NOTIFICATIONS READ_PHONE_NUMBERS INTERNET REQUEST_INSTALL_PACKAGES"
+          for got in $(grep -o "uses-permission: name='[^']*'" "$RUNNER_TEMP/badging.txt" | sed "s/.*name='//; s/'$//"); do
+            short="${got#android.permission.}"
+            case " $ALLOWED " in *" $short "*) ;; *) echo "Build stopped: unexpected permission $short."; exit 1;; esac
           done
+          for p in INTERNET REQUEST_INSTALL_PACKAGES; do
+            grep -q "uses-permission: name='android.permission.$p'" "$RUNNER_TEMP/badging.txt" || { echo "Build stopped: $p missing."; exit 1; }
+          done
+          # The rewrite key must have been built in.
+          unzip -p "$APK" classes.dex 2>/dev/null | grep -q "chatsmartly.noseeasauras.workers.dev" || { echo "Build stopped: rewrite address missing."; exit 1; }
           "$BT/apksigner" verify "$APK" > /dev/null 2>&1 || { echo "Build stopped: APK signature does not verify."; exit 1; }
           cp "$APK" "$RUNNER_TEMP/SimpleMessages.apk"
-          echo "Package, permissions and signature verified. No internet or install permission present."
+          echo "Package, permissions and signature verified. Only the expected permissions are present."
 
       - name: Publish the signed APK to the private repo
         if: ${{ inputs.release || contains(github.event.head_commit.message, '[release]') }}
@@ -169,3 +200,55 @@ jobs:
           if ! git push -q -f "https://x-access-token:${TOKEN}@github.com/noseeasauras/jdx-messages.git" apk-simple-messages > /dev/null 2>&1; then
             echo "Build stopped: could not publish to the private repo."; exit 1; fi
           echo "APK published to the apk-simple-messages branch of the private repo."
+
+      # Release builds also publish the over-the-air update. The app checks this server, downloads the APK, checks its
+      # SHA-256 and signing key, then asks Android to install it. Android itself refuses anything not signed with the key.
+      - name: Check out the Cloudflare deploy settings
+        if: ${{ inputs.release || contains(github.event.head_commit.message, '[release]') }}
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/ai-studio
+          ref: main
+          token: ${{ secrets.AISTUDIO_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: cf-source
+          sparse-checkout: private/cloudflare-deploy.env
+          persist-credentials: false
+
+      - name: Set up Node.js
+        if: ${{ inputs.release || contains(github.event.head_commit.message, '[release]') }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Publish the over-the-air update
+        if: ${{ inputs.release || contains(github.event.head_commit.message, '[release]') }}
+        working-directory: private-source/services/simple-messages-updates
+        shell: bash
+        run: |
+          read_key() { grep -m1 "^$1=" "$GITHUB_WORKSPACE/cf-source/private/cloudflare-deploy.env" | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          cp "$RUNNER_TEMP/SimpleMessages.apk" public/SimpleMessages.apk
+          HASH=$(sha256sum public/SimpleMessages.apk | cut -d' ' -f1)
+          VC=$(cat "$RUNNER_TEMP/vc.txt"); VN=$(cat "$RUNNER_TEMP/vn.txt")
+          python3 - "$VC" "$VN" "$HASH" <<'PY'
+          import json, sys
+          vc, vn, h = sys.argv[1:4]
+          json.dump({"versionCode": int(vc), "versionName": vn,
+                     "apkUrl": "https://simple-messages-updates.noseeasauras.workers.dev/SimpleMessages.apk",
+                     "sha256": h, "notes": ""}, open("public/latest.json", "w"))
+          PY
+          if ! npx -y wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1; then
+            echo "Stopped: Cloudflare deploy failed. Private logs were withheld."; exit 1; fi
+          echo "Update published."
+
+      - name: Check the update answers
+        if: ${{ inputs.release || contains(github.event.head_commit.message, '[release]') }}
+        shell: bash
+        run: |
+          sleep 15
+          curl -fsS -o /dev/null -w "latest.json %{http_code}\n" https://simple-messages-updates.noseeasauras.workers.dev/latest.json
+          curl -fsSI -o /dev/null -w "apk %{http_code}\n" https://simple-messages-updates.noseeasauras.workers.dev/SimpleMessages.apk
