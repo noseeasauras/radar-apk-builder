@@ -19,6 +19,7 @@ jobs:
         env:
           TOKEN: ${{ secrets.JDXMESSAGES_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
         run: |
+          git init -q "$RUNNER_TEMP/w" && cd "$RUNNER_TEMP/w"
           URL="https://x-access-token:${TOKEN}@github.com/noseeasauras/jdx-messages.git"
           for b in fossify quik android-apk-fossify android-apk-native android-apk-quik build-log build-log-fossify; do
             if OUT=$(git push "$URL" --delete "$b" 2>&1); then echo "deleted $b"; else echo "could not delete $b: $(echo "$OUT" | sed "s#x-access-token:[^@]*@##g" | tail -3 | tr '\n' ' ')"; fi
