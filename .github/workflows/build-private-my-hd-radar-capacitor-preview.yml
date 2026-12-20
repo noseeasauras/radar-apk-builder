@@ -76,6 +76,7 @@ jobs:
           if ! npm run typecheck > "$RUNNER_TEMP/tsc.log" 2>&1; then
             echo "Build stopped: TypeScript validation failed."; exit 1; fi
           if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
+            cat "$RUNNER_TEMP/tests.log"
             echo "Build stopped: unit tests failed."; exit 1; fi
           echo "TypeScript and unit tests passed."
 
