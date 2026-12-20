@@ -11,6 +11,12 @@ This repository contains only the build workflow. It does not contain the radar 
 
 The workflow does not upload source code or APK files to this public repository. Build command output is kept on the temporary runner and is not printed to public Actions logs; the public log reports only step-level success or failure.
 
+## My HD Radar Capacitor preview APK
+
+Use **Build private My HD Radar Capacitor preview APK** (`.github/workflows/build-private-my-hd-radar-capacitor-preview.yml`) for the isolated Capacitor experiment. It checks out `capacitor-preview` from the private `noseeasauras/radar` repo, locks the pinned Capacitor dependencies, runs TypeScript and unit tests, exports the shared website app, creates a Capacitor Android shell, and builds a signed ARM64 debug APK containing the static web app and MapLibre worker. It publishes only a private prerelease asset. Package ID `us.jdxlabs.myhdradar.capacitorpreview` keeps it separate from the installed app. This workflow is manual-only and does not publish OTA, deploy a Worker or Pages site, or alter production.
+
+Use Node 24 and Java 21 as required by Capacitor 9. Do not use private source-repository Actions. The public builder route is mandatory because private Actions billing is exhausted.
+
 ## My HD Radar MapLibre V2 preview APKs
 
 Use **Build private My HD Radar startup preview APK** (`.github/workflows/build-private-my-hd-radar-startup-preview.yml`) for the isolated startup experiment. It builds `native-v2/` from the private `noseeasauras/radar` repository, defaults to `radar-startup-fast-first-frame`, runs tests/typecheck/APK preflight, creates a signed-by-debug-keystore ARM64 preview APK, and publishes it only as a private prerelease. Its package ID is `dev.pages.myradarsuite.preview`, so it installs separately and does not replace production. It does not publish OTA updates or deploy a Worker.
