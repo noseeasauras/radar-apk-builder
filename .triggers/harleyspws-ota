@@ -25,3 +25,4 @@ Dec 16 2026: slate and light blue
 
 2026-12-20: final typecheck corrections for accessibility helper typings and account email input
 2026-12-20: username-only shared JDX website sign-in; visible installed/latest update status; native update wrapper timestamp typing fix. Source branch native-app-pws, latest commit ef7cd6434d9c0daac977a6fe340fa76d673f020f.
+2026-12-20: switch PWS settings sync to the shared JDX username session and restore Account panel without email/password; source native-app-pws commit 06595cbe924438064cd2fdf2700f83717d11326f.
