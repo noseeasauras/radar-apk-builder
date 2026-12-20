@@ -6,7 +6,8 @@ name: Deploy JDX playground site
 # only this workflow. Command output stays on the temporary runner; this log shows step results only.
 #
 # Runs by itself every 15 minutes and rebuilds only the apps whose source changed since the last build, so the site
-# follows every app update. "Run workflow" forces a rebuild: apps = changed (default), all, or names like "scores gameday".
+# follows every app update. "Run workflow" forces a rebuild: apps = changed (default), all, or names like "scores gameday ai-studio".
+# AI Studio local browser smoke mocks only its signed-out API response; production still uses the shared JDX HMAC session.
 
 on:
   workflow_dispatch:
