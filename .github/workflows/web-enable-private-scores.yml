@@ -1,0 +1,91 @@
+name: Web enable private My Sports Scores
+
+# Runs from this PUBLIC builder because private-repository Actions billing is exhausted.
+# Private source is checked out only on the temporary runner; only package manifests are pushed back.
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private scores branch
+        required: true
+        default: native-app
+        type: string
+  push:
+    branches: [main]
+    paths: ['scores-web-enable-trigger.md']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-scores-web-enable
+  cancel-in-progress: false
+
+jobs:
+  web-enable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out public builder trigger metadata
+        uses: actions/checkout@v4
+        with:
+          path: builder
+
+      - name: Select private branch
+        id: ref
+        shell: bash
+        run: |
+          REF="${{ inputs.source_ref }}"
+          if [ -z "$REF" ]; then REF=$(sed -n 's/^Source ref:[[:space:]]*//p' builder/scores-web-enable-trigger.md | head -1 | tr -d '\r '); fi
+          [ -n "$REF" ] || REF=native-app
+          case "$REF" in *[!A-Za-z0-9._/-]*) echo "Stopped: invalid source ref."; exit 1;; esac
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
+      - name: Check out private Scores source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/scores
+          ref: ${{ steps.ref.outputs.ref }}
+          token: ${{ secrets.SCORES_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install web dependencies
+        working-directory: private-source/native
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ -f package.json ] && [ -f package-lock.json ] || { echo "Stopped: Scores native package files missing."; exit 1; }
+          npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm-ci.log" 2>&1 || { echo "Stopped: npm ci failed; private logs withheld."; exit 1; }
+          npx expo install react-native-web @expo/metro-runtime > "$RUNNER_TEMP/expo-install.log" 2>&1 || { echo "Stopped: Expo web dependencies failed; private logs withheld."; exit 1; }
+          node -e "const p=require('./package.json');if(!p.scripts?.['build:web'])process.exit(1)"
+          echo "Expo web dependencies installed; build:web script already exists."
+
+      - name: TypeScript and native preflight
+        working-directory: private-source/native
+        shell: bash
+        run: |
+          if ! npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1; then echo "Stopped: TypeScript failed; private logs withheld."; exit 1; fi
+          if ! node scripts/preflight.mjs > "$RUNNER_TEMP/preflight.log" 2>&1; then echo "Stopped: native preflight failed; private logs withheld."; exit 1; fi
+          echo "TypeScript and preflight passed."
+
+      - name: Commit only package manifests to private Scores repo
+        shell: bash
+        env:
+          PR_TOKEN: ${{ secrets.SCORES_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          REF: ${{ steps.ref.outputs.ref }}
+        run: |
+          set -euo pipefail
+          cd private-source
+          git config user.name "jdx-workflows"
+          git config user.email "actions@users.noreply.github.com"
+          git add native/package.json native/package-lock.json
+          if git diff --cached --quiet; then echo "Web dependencies already current."; exit 0; fi
+          git commit -m "Web enable: add Expo web dependencies"
+          git push "https://x-access-token:${PR_TOKEN}@github.com/noseeasauras/scores.git" "HEAD:${REF}"
+          echo "Committed web dependency manifests to private Scores repo."
