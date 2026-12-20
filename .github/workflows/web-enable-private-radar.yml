@@ -1,0 +1,111 @@
+name: Web enable private radar (one-time)
+
+# Dec 20 2026 (Jonathan): the private repo's Actions are blocked by billing, so this one-time
+# website-follows-the-app step runs here on this PUBLIC repo's free runners, same pattern as the
+# OTA and APK workflows: check out the private source onto the temporary runner only, install the
+# web packages, typecheck, preflight, then commit JUST package.json and package-lock.json back to
+# the private repo. No source, bundle or secret ever lands in this repo. Every command's output
+# stays on the runner: the public log shows only pass or fail per step, and failure tails are
+# saved into the PRIVATE repo's private/build-logs/, never shown here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private radar repository branch
+        required: true
+        default: maplibre-v2
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-radar-web-enable
+  cancel-in-progress: false
+
+env:
+  APP_DIR: private-source/native-v2
+
+jobs:
+  web-enable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out private radar source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/radar
+          ref: ${{ inputs.source_ref || 'maplibre-v2' }}
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install the web packages (package.json + lockfile in one commit)
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          [ -f jdx.app.json ] || { echo "Stopped: no native app folder at this source ref (use maplibre-v2)."; exit 1; }
+          if ! npm install --no-audit --no-fund --legacy-peer-deps > "$RUNNER_TEMP/npm1.log" 2>&1; then
+            echo "Stopped: dependency installation failed. Private logs were withheld."; exit 1; fi
+          if ! npx expo install react-native-web @expo/metro-runtime > "$RUNNER_TEMP/npm2.log" 2>&1; then
+            echo "Stopped: installing react-native-web and metro-runtime failed. Private logs were withheld."; exit 1; fi
+          if ! npm install maplibre-gl --no-audit --no-fund --legacy-peer-deps > "$RUNNER_TEMP/npm3.log" 2>&1; then
+            echo "Stopped: installing maplibre-gl failed. Private logs were withheld."; exit 1; fi
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.scripts['build:web']='expo export --platform web --output-dir dist-web && cp -R public/. dist-web/';fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')"
+          echo "Web packages installed and the build:web script added."
+
+      - name: Typecheck (the .web adapters are included)
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          if ! npm run typecheck > "$RUNNER_TEMP/tsc.log" 2>&1; then
+            echo "Stopped: TypeScript validation failed. Private logs were withheld."; exit 1; fi
+          echo "TypeScript passed."
+
+      - name: Preflight must still pass (no native change)
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          if ! npm run preflight > "$RUNNER_TEMP/preflight.log" 2>&1; then
+            echo "Stopped: preflight failed (a native change needs a new APK). Private logs were withheld."; exit 1; fi
+          echo "Preflight passed."
+
+      - name: Commit package.json and package-lock.json back to the private repo
+        shell: bash
+        env:
+          PR_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+        run: |
+          cd "$GITHUB_WORKSPACE/private-source"
+          git config user.name "jdx-workflows"
+          git config user.email "actions@users.noreply.github.com"
+          git add native-v2/package.json native-v2/package-lock.json
+          if git diff --cached --quiet; then echo "Nothing to commit (already web-enabled)."; exit 0; fi
+          git commit -m "Web build: react-native-web + metro-runtime + maplibre-gl and the build:web script (lockfile regenerated)"
+          git push "https://x-access-token:${PR_TOKEN}@github.com/noseeasauras/radar.git" "HEAD:${{ inputs.source_ref || 'maplibre-v2' }}"
+          echo "Committed the web packages to the private repo."
+
+      - name: Save the failing log to the private repo
+        if: failure()
+        shell: bash
+        env:
+          PR_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+        run: |
+          for f in "$RUNNER_TEMP"/npm1.log "$RUNNER_TEMP"/npm2.log "$RUNNER_TEMP"/npm3.log "$RUNNER_TEMP"/tsc.log "$RUNNER_TEMP"/preflight.log; do
+            [ -f "$f" ] || continue
+            { echo "===== $f ====="; tail -c 6000 "$f"; echo; } >> "$RUNNER_TEMP/failure.txt" || true
+          done
+          [ -f "$RUNNER_TEMP/failure.txt" ] || { echo "Nothing to save."; exit 0; }
+          BODY=$(base64 -w0 "$RUNNER_TEMP/failure.txt")
+          printf '{"message":"Web-enable failure log tail (from the public builder, Dec 20 2026)","content":"%s"}' "$BODY" > "$RUNNER_TEMP/payload.json"
+          curl -fsS -X PUT \
+            -H "Authorization: Bearer $PR_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/noseeasauras/radar/contents/private/build-logs/web-enable-${{ github.run_id }}.txt" \
+            -d @"$RUNNER_TEMP/payload.json" \
+            > /dev/null && echo "Failure log saved to the private repo."
