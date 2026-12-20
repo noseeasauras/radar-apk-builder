@@ -68,7 +68,9 @@ jobs:
           echo "::add-mask::$AISTUDIO_TOKEN"
           npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1 || { echo "Stopped: could not install the site's tools."; exit 1; }
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            if node -e 'const e=JSON.parse(require("fs").readFileSync(process.env.GITHUB_EVENT_PATH,"utf8")); const m=e.head_commit?.message||""; console.log("Push commit message:",m); process.exit(m.startsWith("JDX-SITE-SYNC:")?0:1)'; then
+            if node -e 'const e=JSON.parse(require("fs").readFileSync(process.env.GITHUB_EVENT_PATH,"utf8")); const m=e.head_commit?.message||""; console.log("Push commit message:",m); process.exit(m.startsWith("JDX-SITE-SYNC: radar-only")?0:1)'; then
+              node tools/plan.mjs radar
+            elif node -e 'const e=JSON.parse(require("fs").readFileSync(process.env.GITHUB_EVENT_PATH,"utf8")); const m=e.head_commit?.message||""; process.exit(m.startsWith("JDX-SITE-SYNC:")?0:1)'; then
               node tools/plan.mjs changed
             else
               node tools/plan.mjs ai-studio
