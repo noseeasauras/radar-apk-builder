@@ -11,11 +11,11 @@ This repository contains only the build workflow. It does not contain the radar 
 
 The workflow does not upload source code or APK files to this public repository. Build command output is kept on the temporary runner and is not printed to public Actions logs; the public log reports only step-level success or failure.
 
-## My Mobile Radar MapLibre V2 preview — canonical workflow
+## My HD Radar MapLibre V2 preview APKs
 
-For V2 preview APKs, use **Build private radar preview APK** (`.github/workflows/build-private-radar-apk.yml`) from this repository's `main` branch. Set `source_ref` to `maplibre-v2` unless an explicitly approved commit is being tested. This workflow checks out the private `noseeasauras/radar` repository, builds only `native-v2/`, and publishes `MyMobileRadar-MapLibreV2-Preview.apk` to a prerelease in the private radar repository. The public repository contains build workflows only; it must not contain radar application source, credentials, tokens or signing material. The private source repository must remain private.
+Use **Build private My HD Radar startup preview APK** (`.github/workflows/build-private-my-hd-radar-startup-preview.yml`) for the isolated startup experiment. It builds `native-v2/` from the private `noseeasauras/radar` repository, defaults to `radar-startup-fast-first-frame`, runs tests/typecheck/APK preflight, creates a signed-by-debug-keystore ARM64 preview APK, and publishes it only as a private prerelease. Its package ID is `dev.pages.myradarsuite.preview`, so it installs separately and does not replace production. It does not publish OTA updates or deploy a Worker.
 
-Do not use the private radar repository's own `maplibre-v2-preview.yml` workflow for APK builds. The public builder's branch is `main`; the checked-out application source branch is `maplibre-v2`.
+The existing `build-private-radar-apk.yml` workflow is reserved for **HD Radar Lab** and must not be used for My HD Radar. The old `maplibre-v2-preview.yml` workflow in the private radar repo uses private Actions and is not the APK build route. Use this public builder repository to avoid private Actions billing.
 
 ## Required repository secret
 
