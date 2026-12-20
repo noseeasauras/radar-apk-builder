@@ -3,6 +3,9 @@ name: Build private My HD Radar Capacitor preview APK
 # Manual-only. Builds the current shared native-v2 web export inside a Capacitor Android shell.
 # It never deploys Pages, publishes OTA, or changes the installed production app.
 on:
+  push:
+    paths:
+      - ".github/workflows/build-private-my-hd-radar-capacitor-preview.yml"
   workflow_dispatch:
     inputs:
       source_ref:
