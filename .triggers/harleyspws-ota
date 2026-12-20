@@ -24,3 +24,4 @@ Dec 16 2026: slate and light blue
 2026-12-20: account settings and accessibility parity TypeScript fixes
 
 2026-12-20: final typecheck corrections for accessibility helper typings and account email input
+2026-12-20: username-only shared JDX website sign-in; visible installed/latest update status; native update wrapper timestamp typing fix. Source branch native-app-pws, latest commit ef7cd6434d9c0daac977a6fe340fa76d673f020f.
