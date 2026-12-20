@@ -121,3 +121,13 @@ jobs:
             sleep 10
           done
           echo "Stopped: the new update did not show up live within 6 minutes."; exit 1
+
+      - name: Rebuild the Harley's PWS website
+        # Pages deploy hook for harleyspws-parity, kept as a repo secret. Skipped if the secret is not set.
+        # A hook failure never fails the app update.
+        env:
+          PAGES_DEPLOY_HOOK: ${{ secrets.HARLEYSPWS_PAGES_DEPLOY_HOOK }}
+        shell: bash
+        run: |
+          if [ -z "$PAGES_DEPLOY_HOOK" ]; then echo "Website hook not set, skipping."; exit 0; fi
+          if curl -fsS -X POST "$PAGES_DEPLOY_HOOK" > /dev/null 2>&1; then echo "Website rebuild started."; else echo "Website hook failed, app update is unaffected."; fi
