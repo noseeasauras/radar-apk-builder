@@ -170,14 +170,17 @@ jobs:
             grep -q "uses-permission: name='android.permission.$p'" "$RUNNER_TEMP/badging.txt" || { echo "Build stopped: $p missing from the APK."; exit 1; }
           done
           # Only these permissions may ever be in the app. Anything else stops the build.
-          ALLOWED="READ_SMS SEND_SMS RECEIVE_SMS RECEIVE_MMS RECEIVE_WAP_PUSH READ_CONTACTS POST_NOTIFICATIONS READ_PHONE_NUMBERS READ_PHONE_STATE RECEIVE_BOOT_COMPLETED INTERNET REQUEST_INSTALL_PACKAGES us.jdxlabs.simplemessages.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+          ALLOWED="READ_SMS SEND_SMS RECEIVE_SMS RECEIVE_MMS RECEIVE_WAP_PUSH READ_CONTACTS POST_NOTIFICATIONS READ_PHONE_NUMBERS READ_PHONE_STATE RECEIVE_BOOT_COMPLETED INTERNET us.jdxlabs.simplemessages.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
           for got in $(grep -o "uses-permission: name='[^']*'" "$RUNNER_TEMP/badging.txt" | sed "s/.*name='//; s/'$//"); do
             short="${got#android.permission.}"
             case " $ALLOWED " in *" $short "*) ;; *) echo "Build stopped: unexpected permission $short."; exit 1;; esac
           done
-          for p in INTERNET REQUEST_INSTALL_PACKAGES; do
+          for p in INTERNET; do
             grep -q "uses-permission: name='android.permission.$p'" "$RUNNER_TEMP/badging.txt" || { echo "Build stopped: $p missing."; exit 1; }
           done
+          if grep -q "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" "$RUNNER_TEMP/badging.txt"; then
+            echo "Build stopped: REQUEST_INSTALL_PACKAGES must not be in the app; updates install through the browser now." ; exit 1
+          fi
           # The rewrite key must have been built in.
           N=$(unzip -p "$APK" 'classes*.dex' 2>/dev/null | grep -a -c "chatsmartly.noseeasauras.workers.dev" || true)
           [ "${N:-0}" -gt 0 ] || { echo "Build stopped: rewrite address missing."; exit 1; }
