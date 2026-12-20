@@ -4,3 +4,5 @@ Sync marker: JDX-SITE-SYNC: 2026-12-20 shared username session and app update st
 Final Radar source commit a67592b6916da2b0c6fd383909ce8d02324a8ff0; OTA update 83cb83e0-9bec-41eb-ae59-b792db836aff runtime 2.1.0. Rebuild changed pages after all app OTA and shared-session updates.
 
 2026-12-20: synchronize latest My HD Radar maplibre-v2 production web build and its corrected site navigation/update-control layout into the authenticated family site. Preserve jdx-playground login and AuthState.
+
+2026-12-20: My HD Radar website update-checker JavaScript correction. JDX-SITE-SYNC: radar-only
