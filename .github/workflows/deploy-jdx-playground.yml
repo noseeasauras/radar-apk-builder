@@ -1,7 +1,7 @@
 name: Deploy JDX playground site
 
 # Builds the family site's pages from the phone apps' own source (My HD Radar, GameDay, Accurate Weather, Harley's PWS,
-# My Sports Scores), tests them behind the real login gate, and deploys the "jdx-playground" Worker.
+# My Sports Scores, AI Studio), tests them behind the real login gate, and deploys the "jdx-playground" Worker.
 # Source lives in the PRIVATE noseeasauras/blendedforecast repo, branch jdx-site, folder site/. This public repo holds
 # only this workflow. Command output stays on the temporary runner; this log shows step results only.
 #
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       apps:
-        description: "changed, all, or app names separated by spaces (radar gameday weather pws scores)"
+        description: "changed, all, or app names separated by spaces (radar gameday weather pws scores ai-studio)"
         default: "changed"
   schedule:
     - cron: "7,22,37,52 * * * *"
@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 60
     env:
       TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+      AISTUDIO_TOKEN: ${{ secrets.AISTUDIO_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
     steps:
       - name: Check out the site source
         uses: actions/checkout@v4
@@ -58,6 +59,7 @@ jobs:
         working-directory: src/site
         run: |
           echo "::add-mask::$TOKEN"
+          echo "::add-mask::$AISTUDIO_TOKEN"
           npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1 || { echo "Stopped: could not install the site's tools."; exit 1; }
           node tools/plan.mjs ${{ github.event.inputs.apps || 'changed' }}
           if [ "$(cat plan.json)" = "{}" ]; then echo "none=true" >> "$GITHUB_OUTPUT"; echo "Nothing changed: no rebuild needed."; else echo "none=false" >> "$GITHUB_OUTPUT"; fi
@@ -68,12 +70,15 @@ jobs:
         working-directory: src/site
         run: |
           echo "::add-mask::$TOKEN"
+          echo "::add-mask::$AISTUDIO_TOKEN"
           for name in $(node -e 'console.log(Object.keys(require("./plan.json")).join(" "))'); do
             repo=$(node -e 'console.log(require("./tools/apps.json")[process.argv[1]].repo)' "$name")
             ref=$(node -e 'console.log(require("./tools/apps.json")[process.argv[1]].ref)' "$name")
             sha=$(node -e 'console.log(require("./plan.json")[process.argv[1]])' "$name")
+            app_token="$TOKEN"
+            if [ "$repo" = "noseeasauras/ai-studio" ]; then app_token="$AISTUDIO_TOKEN"; fi
             rm -rf "$RUNNER_TEMP/app-$name"
-            git clone --quiet --depth 1 --branch "$ref" "https://x-access-token:${TOKEN}@github.com/${repo}.git" "$RUNNER_TEMP/app-$name" > /dev/null 2>&1 || { echo "Stopped: could not read $name's source."; exit 1; }
+            git clone --quiet --depth 1 --branch "$ref" "https://x-access-token:${app_token}@github.com/${repo}.git" "$RUNNER_TEMP/app-$name" > /dev/null 2>&1 || { echo "Stopped: could not read $name's source."; exit 1; }
             if node tools/build-web.mjs "$name" "$RUNNER_TEMP/app-$name" > "$RUNNER_TEMP/build-$name.log" 2>&1; then
               node -e 'const fs=require("fs");const f="state/sync.json";const s=JSON.parse(fs.readFileSync(f));s.apps[process.argv[1]].sha=process.argv[2];fs.writeFileSync(f,JSON.stringify(s,null,2)+"\n")' "$name" "$sha"
               echo "Built $name (${sha:0:7})."
