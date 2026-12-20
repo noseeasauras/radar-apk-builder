@@ -1,3 +1,4 @@
 Rebuild JDX Labs website pages from the latest app source revisions.
 2026-12-20: username-only shared site login and visible update status rollout for My HD Radar, Harley's PWS, Accurate Weather, My Sports Scores and GameDay Sports.
 Sync marker: JDX-SITE-SYNC: 2026-12-20 shared username session and app update status rollout.
+Final Radar source commit a67592b6916da2b0c6fd383909ce8d02324a8ff0; OTA update 83cb83e0-9bec-41eb-ae59-b792db836aff runtime 2.1.0. Rebuild changed pages after all app OTA and shared-session updates.
