@@ -1,7 +1,7 @@
 name: Build private My HD Radar Capacitor preview APK
 
 # Manual-only. Builds the current shared native-v2 web export inside a Capacitor Android shell.
-# Rebuild with detailed test output after Number 3 palette and TalkBack/map updates.
+# Rebuild after updating the loop regression test to the new Number 3 default.
 # It never deploys Pages, publishes OTA, or changes the installed production app.
 on:
   push:
