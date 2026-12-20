@@ -65,7 +65,11 @@ jobs:
           echo "::add-mask::$TOKEN"
           echo "::add-mask::$AISTUDIO_TOKEN"
           npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1 || { echo "Stopped: could not install the site's tools."; exit 1; }
-          node tools/plan.mjs ${{ github.event.inputs.apps || 'changed' }}
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            node tools/plan.mjs ai-studio
+          else
+            node tools/plan.mjs ${{ github.event.inputs.apps || 'changed' }}
+          fi
           if [ "$(cat plan.json)" = "{}" ]; then echo "none=true" >> "$GITHUB_OUTPUT"; echo "Nothing changed: no rebuild needed."; else echo "none=false" >> "$GITHUB_OUTPUT"; fi
 
       - name: Build the changed pages
