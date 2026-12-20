@@ -19,6 +19,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/deploy-jdx-playground.yml"
+      - ".triggers/jdx-site-sync"
   schedule:
     - cron: "7,22,37,52 * * * *"
 
@@ -67,7 +68,11 @@ jobs:
           echo "::add-mask::$AISTUDIO_TOKEN"
           npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1 || { echo "Stopped: could not install the site's tools."; exit 1; }
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            node tools/plan.mjs ai-studio
+            if node -e 'const e=JSON.parse(require("fs").readFileSync(process.env.GITHUB_EVENT_PATH,"utf8")); const changed=(e.commits||[]).flatMap(c=>[...(c.added||[]),...(c.modified||[]),...(c.removed||[])]); process.exit(changed.includes(".triggers/jdx-site-sync")?0:1)'; then
+              node tools/plan.mjs changed
+            else
+              node tools/plan.mjs ai-studio
+            fi
           else
             node tools/plan.mjs ${{ github.event.inputs.apps || 'changed' }}
           fi
