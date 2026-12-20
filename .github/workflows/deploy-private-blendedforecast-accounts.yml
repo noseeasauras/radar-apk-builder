@@ -1,0 +1,113 @@
+name: Deploy private Blended Forecast Accounts Worker
+
+# Publishes accounts-worker/ from PRIVATE noseeasauras/blendedforecast using this PUBLIC
+# builder's runner. Private source is checked out only to the temporary runner. No source,
+# Cloudflare credential, or account data is committed to this public repository.
+# Private-repo Actions are intentionally not used.
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private blendedforecast branch or commit
+        required: true
+        default: main
+        type: string
+  push:
+    branches: [main]
+    paths: ['blendedforecast-accounts-trigger.md']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-blendedforecast-accounts-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out this public builder (trigger metadata only)
+        uses: actions/checkout@v4
+        with:
+          path: builder
+
+      - name: Select private source ref
+        id: ref
+        shell: bash
+        run: |
+          REF="${{ inputs.source_ref }}"
+          if [ -z "$REF" ]; then
+            REF=$(sed -n 's/^Source ref:[[:space:]]*//p' builder/blendedforecast-accounts-trigger.md | head -1 | tr -d '\r ')
+          fi
+          [ -n "$REF" ] || REF=main
+          case "$REF" in *[!A-Za-z0-9._/-]*) echo "Stopped: invalid source ref."; exit 1;; esac
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "Private source ref selected."
+
+      - name: Check out private Blended Forecast source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: ${{ steps.ref.outputs.ref }}
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate Accounts Worker and create/reuse KV namespace
+        working-directory: private-source/accounts-worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q '"name": "jdx-accounts"' wrangler.jsonc || { echo "Stopped: unexpected Worker name."; exit 1; }
+          node --check worker.js
+          K="$GITHUB_WORKSPACE/private-source/private/CLOUDFLARE-KEYS.md"
+          [ -f "$K" ] || { echo "Stopped: private Cloudflare credential file is unavailable."; exit 1; }
+          TOKEN=$(awk -F'`' '/^[[:space:]]*-[[:space:]]*Token:/ {print $2; exit}' "$K")
+          ACCT=$(awk -F'`' '/^[[:space:]]*-[[:space:]]*Account ID:/ {print $2; exit}' "$K")
+          [ "${#TOKEN}" -ge 32 ] && [ "${#ACCT}" -eq 32 ] || { echo "Stopped: Cloudflare credentials were not parsed."; exit 1; }
+          echo "::add-mask::$TOKEN"
+          echo "::add-mask::$ACCT"
+          echo "CLOUDFLARE_API_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "CLOUDFLARE_ACCOUNT_ID=$ACCT" >> "$GITHUB_ENV"
+          LIST=$(npx -y wrangler@4 kv namespace list --json)
+          ID=$(printf '%s' "$LIST" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const a=JSON.parse(s);const n=a.find(x=>x.title==="jdx-accounts-ACCOUNTS");if(n)process.stdout.write(n.id)})')
+          if [ -z "$ID" ]; then
+            npx -y wrangler@4 kv namespace create ACCOUNTS > "$RUNNER_TEMP/kv-create.log" 2>&1
+            LIST=$(npx -y wrangler@4 kv namespace list --json)
+            ID=$(printf '%s' "$LIST" | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const a=JSON.parse(s);const n=a.find(x=>x.title==="jdx-accounts-ACCOUNTS");if(n)process.stdout.write(n.id)})')
+          fi
+          [ "${#ID}" -ge 20 ] || { echo "Stopped: could not resolve the ACCOUNTS KV namespace ID."; exit 1; }
+          sed -i "s/__KV_ID__/$ID/" wrangler.jsonc
+          echo "Worker syntax and KV binding validated."
+
+      - name: Deploy jdx-accounts
+        working-directory: private-source/accounts-worker
+        shell: bash
+        run: |
+          npx -y wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1 || {
+            echo "Stopped: Cloudflare rejected the Worker deployment. Private logs withheld."
+            exit 1
+          }
+          echo "Accounts Worker deployment command succeeded."
+
+      - name: Verify live Accounts Worker
+        shell: bash
+        run: |
+          BASE="https://jdx-accounts.noseeasauras.workers.dev"
+          for i in $(seq 1 20); do
+            CODE=$(curl -sS -o /dev/null -m 15 -w "%{http_code}" "$BASE/api/me" || true)
+            if [ "$CODE" = "401" ] || [ "$CODE" = "400" ]; then
+              echo "Accounts Worker is live; unauthenticated /api/me correctly rejected ($CODE)."
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "Stopped: Accounts Worker did not return the expected unauthenticated response."
+          exit 1
