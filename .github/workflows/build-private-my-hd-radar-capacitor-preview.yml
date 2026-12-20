@@ -1,6 +1,7 @@
 name: Build private My HD Radar Capacitor preview APK
 
 # Manual-only. Builds the current shared native-v2 web export inside a Capacitor Android shell.
+# Rebuild after fixing the invalid raw-Geometry GeoJSON sources used by county/state/lake overlays.
 # It never deploys Pages, publishes OTA, or changes the installed production app.
 on:
   push:
