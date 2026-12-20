@@ -8,3 +8,5 @@ Final Radar source commit a67592b6916da2b0c6fd383909ce8d02324a8ff0; OTA update 8
 2026-12-20: My HD Radar website update-checker JavaScript correction. JDX-SITE-SYNC: radar-only
 
 2026-12-20: My HD Radar rain color table Number 2 default sync test from source commit 2e7a565cd825096973edc8bf8972baddef85a913. JDX-SITE-SYNC: radar-only
+
+2026-12-20: My HD Radar precipitation rain color table default changed to Number 1; source commits 4b8b782/e4ef268/aae3bcd. JDX-SITE-SYNC: radar-only
