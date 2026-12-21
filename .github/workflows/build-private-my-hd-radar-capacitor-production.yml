@@ -1,0 +1,194 @@
+name: Build private My HD Radar Capacitor production APK
+
+# Builds the accepted Capacitor implementation as the official My HD Radar Android app.
+# Keeps the accepted preview's Android package ID and signing identity so the APK updates that installation in place.
+# The app uses the production OTA channel; the shared family website is built from the same native-v2 source.
+on:
+  push:
+    paths:
+      - ".github/workflows/build-private-my-hd-radar-capacitor-production.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private My HD Radar Capacitor branch or commit
+        required: true
+        default: capacitor-production
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-my-hd-radar-capacitor-production
+  cancel-in-progress: false
+
+jobs:
+  android-production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SOURCE_REF: ${{ inputs.source_ref || 'capacitor-production' }}
+      APP_DIR: private-source/native-v2
+    steps:
+      - name: Check out private My HD Radar source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/radar
+          ref: ${{ inputs.source_ref || 'capacitor-production' }}
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Generate and record the npm lockfile
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+        run: |
+          if ! npm install --package-lock-only --ignore-scripts --no-audit --no-fund > "$RUNNER_TEMP/npm-lock.log" 2>&1; then
+            echo "Build stopped: Capacitor dependency lockfile generation failed."; exit 1; fi
+          if ! node scripts/capacitor-preflight.mjs --record > "$RUNNER_TEMP/capacitor-fingerprint.log" 2>&1; then
+            cat "$RUNNER_TEMP/capacitor-fingerprint.log"
+            echo "Build stopped: Capacitor native fingerprint could not be recorded safely."; exit 1; fi
+          cd "$GITHUB_WORKSPACE/private-source"
+          git add native-v2/package-lock.json native-v2/capacitor-native.lock.json
+          if ! git diff --cached --quiet; then
+            git config user.name "radar-apk-builder"
+            git config user.email "actions@users.noreply.github.com"
+            git commit -m "Lock Capacitor production dependencies and native runtime fingerprint"
+            git push "https://x-access-token:${GH_TOKEN}@github.com/noseeasauras/radar.git" "HEAD:${SOURCE_REF}"
+          fi
+
+      - name: Install and validate shared application
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          if ! npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm-ci.log" 2>&1; then
+            echo "Build stopped: dependency installation failed."; exit 1; fi
+          if ! npm run typecheck > "$RUNNER_TEMP/tsc.log" 2>&1; then
+            cat "$RUNNER_TEMP/tsc.log"
+            echo "Build stopped: TypeScript validation failed."; exit 1; fi
+          if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
+            cat "$RUNNER_TEMP/tests.log"
+            echo "Build stopped: unit tests failed."; exit 1; fi
+          echo "TypeScript and unit tests passed."
+          grep -q "CAPACITOR_RUNTIME_VERSION: capacitor-production-1" capacitor.config.ts
+          grep -q 'CAPACITOR_CHANNEL = "production"' src/services/updates.web.ts
+          grep -q 'appName: "My HD Radar"' capacitor.config.ts
+          echo "Production app label and OTA runtime/channel verified."
+
+      - name: Export the exact website application
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          if ! npm run build:web > "$RUNNER_TEMP/web-build.log" 2>&1; then
+            echo "Build stopped: shared web export failed."; exit 1; fi
+          test -f dist-web/index.html
+          test -f dist-web/maplibre-gl-worker.mjs
+          echo "Shared website export and MapLibre worker verified."
+
+      - name: Generate Capacitor Android project
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          if ! npx cap add android > "$RUNNER_TEMP/cap-add.log" 2>&1; then
+            echo "Build stopped: Capacitor Android project generation failed."; exit 1; fi
+          if ! npx cap sync android > "$RUNNER_TEMP/cap-sync.log" 2>&1; then
+            echo "Build stopped: Capacitor Android plugin sync failed."; exit 1; fi
+          test -f android/app/src/main/assets/public/index.html
+          echo "Capacitor Android shell contains the shared app."
+          node <<'NODE'
+          const fs = require("node:fs");
+          const file = "android/app/build.gradle";
+          const source = fs.readFileSync(file, "utf8");
+          if (!/versionCode\s+\d+/.test(source) || !/versionName\s+"[^"]+"/.test(source)) throw new Error("Generated Android version fields were not found.");
+          const next = source.replace(/versionCode\s+\d+/, "versionCode 3").replace(/versionName\s+"[^"]+"/, 'versionName "2.1.0"');
+          fs.writeFileSync(file, next);
+          NODE
+          echo "Production Android version set to 2.1.0 (versionCode 3)."
+
+      - name: Build installable ARM64 production APK
+        working-directory: ${{ env.APP_DIR }}/android
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.android"
+          SIGNING_KEY="$GITHUB_WORKSPACE/private-source/native-v2/signing/capacitor-preview.keystore"
+          if [ -f "$SIGNING_KEY" ]; then
+            cp "$SIGNING_KEY" "$HOME/.android/debug.keystore"
+            chmod 600 "$HOME/.android/debug.keystore"
+          fi
+          chmod +x gradlew
+          if ! ./gradlew --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a :app:assembleDebug > "$RUNNER_TEMP/gradle.log" 2>&1; then
+            echo "Build stopped: Capacitor Android build failed."; exit 1; fi
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          [ -f "$APK" ] || { echo "Build stopped: APK output missing."; exit 1; }
+          unzip -l "$APK" | grep -q 'assets/public/index.html' || { echo "Build stopped: bundled web app missing."; exit 1; }
+          unzip -l "$APK" | grep -q 'assets/public/maplibre-gl-worker.mjs' || { echo "Build stopped: MapLibre worker missing."; exit 1; }
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          BADGING="$("$BT/aapt" dump badging "$APK" 2>/dev/null)"
+          echo "$BADGING" | grep -q "package: name='us.jdxlabs.myhdradar.capacitorota' versionCode='3' versionName='2.1.0'" || { echo "Build stopped: package ID or Android version is wrong."; exit 1; }
+          echo "$BADGING" | grep -q "application-label:'My HD Radar'" || { echo "Build stopped: launcher label is not My HD Radar."; exit 1; }
+          "$BT/apksigner" verify "$APK" > /dev/null 2>&1 || { echo "Build stopped: APK signature verification failed."; exit 1; }
+          KEY="$HOME/.android/debug.keystore"
+          [ -f "$KEY" ] || { echo "Build stopped: persistent preview signing key missing."; exit 1; }
+          APK_CERT=$("$BT/apksigner" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest:/{print $NF; exit}' | tr -d ': ' | tr a-z A-Z)
+          KEY_CERT=$(keytool -list -v -keystore "$KEY" -alias AndroidDebugKey -storepass android 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)
+          [ -n "$APK_CERT" ] && [ "$APK_CERT" = "$KEY_CERT" ] || { echo "Build stopped: APK certificate does not match the established My HD Radar signing identity."; exit 1; }
+          cp "$APK" "$RUNNER_TEMP/My-HD-Radar.apk"
+          sha256sum "$RUNNER_TEMP/My-HD-Radar.apk" > "$RUNNER_TEMP/My-HD-Radar.apk.sha256"
+          cat > "$RUNNER_TEMP/BUILD.txt" <<EOF
+App: My HD Radar
+Package: us.jdxlabs.myhdradar.capacitorota
+Version name: 2.1.0
+Version code: 3
+Capacitor runtime: capacitor-production-1
+OTA channel: production
+Source ref: ${SOURCE_REF}
+Source commit: $(git -C "$GITHUB_WORKSPACE/private-source" rev-parse HEAD)
+Signing certificate SHA-256: ${APK_CERT}
+APK SHA-256: $(cut -d ' ' -f 1 "$RUNNER_TEMP/My-HD-Radar.apk.sha256")
+EOF
+          echo "Self-contained ARM64 My HD Radar production APK built and verified."
+
+      - name: Ensure the established signing key is available for production APK updates
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+        run: |
+          KEY="$HOME/.android/debug.keystore"
+          DEST="$GITHUB_WORKSPACE/private-source/native-v2/signing/capacitor-preview.keystore"
+          [ -f "$KEY" ] || { echo "Build stopped: debug signing key was not generated."; exit 1; }
+          if [ ! -f "$DEST" ]; then
+            mkdir -p "$(dirname "$DEST")"
+            cp "$KEY" "$DEST"
+            chmod 600 "$DEST"
+            cd "$GITHUB_WORKSPACE/private-source"
+            git config user.name "radar-apk-builder"
+            git config user.email "actions@users.noreply.github.com"
+            git add native-v2/signing/capacitor-preview.keystore
+            git commit -m "Preserve the established My HD Radar Capacitor signing identity"
+            git push "https://x-access-token:${GH_TOKEN}@github.com/noseeasauras/radar.git" "HEAD:${SOURCE_REF}"
+          fi
+
+      - name: Publish the production APK to a private release
+        env:
+          GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+        shell: bash
+        run: |
+          TAG="my-hd-radar-capacitor-production-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" "$RUNNER_TEMP/My-HD-Radar-Capacitor-Preview.apk#My HD Radar production APK"  "$RUNNER_TEMP/My-HD-Radar.apk.sha256#APK SHA-256" "$RUNNER_TEMP/BUILD.txt#Build information" \
+            --repo noseeasauras/radar \
+            --title "My HD Radar — Production APK" \
+            --notes "Built from private source ref: ${SOURCE_REF}. Package: us.jdxlabs.myhdradar.capacitorota. This is the official My HD Radar Capacitor APK. It preserves the accepted preview's Android package ID and signing certificate so it can update that installation in place. Launcher label: My HD Radar. Version code: 3; version name: 2.1.0. Capacitor runtime: capacitor-production-1; OTA channel: production. The APK bundles the same native-v2 web export used by the password-protected family website. The previous Expo/MapLibre app has a different package ID and is left untouched." \
+            echo "Production APK published to a private release in the private radar repository."
