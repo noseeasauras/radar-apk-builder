@@ -1,0 +1,1 @@
+Publish the My HD Radar production Capacitor OTA bundle from the capacitor-production branch. Verify appId, runtime, production channel, Worker URL, bundle size, and SHA-256 before completing.
