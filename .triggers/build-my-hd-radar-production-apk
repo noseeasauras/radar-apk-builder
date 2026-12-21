@@ -8,3 +8,5 @@ Retry after resolving the production branch lockfile commit race. Verify current
 Build corrected My HD Radar Production 2.1.1 from capacitor-production after promoting approved fixes; run all typecheck and regression tests before release.
 
 Production build from reconciled capacitor-production-fixes source.
+
+Rebuild after correcting the workflow checkout to use SOURCE_REF.
