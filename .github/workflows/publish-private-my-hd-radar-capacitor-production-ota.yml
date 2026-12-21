@@ -44,6 +44,15 @@ jobs:
           path: private-source
           persist-credentials: false
 
+      - name: Check out Cloudflare deploy keys
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: main
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: keys
+          persist-credentials: false
+
       - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
@@ -86,12 +95,14 @@ jobs:
       - name: Publish the production channel bundle to Cloudflare KV
         working-directory: ${{ env.APP_DIR }}
         shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          test -n "$CLOUDFLARE_API_TOKEN" || { echo "OTA publish stopped: Cloudflare API token secret is missing."; exit 1; }
-          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "OTA publish stopped: Cloudflare account ID secret is missing."; exit 1; }
+          read_key() { grep -m1 "^$1=" "$GITHUB_WORKSPACE/keys/private/cloudflare-deploy.env" | cut -d= -f2- | tr -d "\\"'\\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "OTA publish stopped: Cloudflare deploy token not found in the private key store."; exit 1; }
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "OTA publish stopped: Cloudflare account ID not found in the private key store."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
           test -n "$KV_NAMESPACE_ID" || { echo "OTA publish stopped: KV namespace ID is missing."; exit 1; }
           if ! npm run build:capacitor-ota > "$RUNNER_TEMP/ota-publish.log" 2>&1; then
             cat "$RUNNER_TEMP/ota-publish.log"
