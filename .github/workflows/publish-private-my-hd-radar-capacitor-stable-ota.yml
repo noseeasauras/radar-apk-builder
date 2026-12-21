@@ -1,0 +1,118 @@
+name: Publish My HD Radar Capacitor stable OTA
+
+# First publish a one-time bridge on the old preview channel, then publish the same
+# compatible web bundle on the permanent stable channel. No production channel is touched.
+on:
+  push:
+    paths:
+      - ".triggers/publish-my-hd-radar-capacitor-stable-ota"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private My HD Radar source branch or commit
+        required: true
+        default: capacitor-preview
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-my-hd-radar-capacitor-stable-ota
+  cancel-in-progress: false
+
+jobs:
+  publish-stable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SOURCE_REF: ${{ inputs.source_ref || 'capacitor-preview' }}
+      APP_DIR: private-source/native-v2
+      OTA_BASE: https://my-hd-radar-capacitor-updates.noseeasauras.workers.dev
+      APP_ID: us.jdxlabs.myhdradar.capacitorota
+      RUNTIME: capacitor-preview-2
+      KV_NAMESPACE_ID: 64bcf49a429f46bba00095513d7104cd
+    steps:
+      - name: Check out private My HD Radar source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/radar
+          ref: ${{ inputs.source_ref || 'capacitor-preview' }}
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Check out Cloudflare deploy keys
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: main
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: keys
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install, typecheck, and test
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          grep -q 'const CAPACITOR_CHANNEL = "stable";' src/services/updates.web.ts
+          grep -q 'const CHANNEL = process.env.CAPACITOR_OTA_CHANNEL || "stable";' scripts/build-capacitor-ota.mjs
+          echo "Stable OTA source and automated checks verified."
+
+      - name: Export the shared web application
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          npm run build:web
+          test -f dist-web/index.html
+          test -f dist-web/maplibre-gl-worker.mjs
+
+      - name: Verify the dedicated OTA Worker
+        run: |
+          curl --fail --silent --show-error "$OTA_BASE/api/health" | grep -q '"ok":true'
+
+      - name: Publish bridge to preview and permanent stable channel
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          read_key() { grep -m1 "^$1=" "$GITHUB_WORKSPACE/keys/private/cloudflare-deploy.env" | cut -d= -f2- | tr -d "\"'\\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]
+          export KV_NAMESPACE_ID
+          export CAPACITOR_OTA_CHANNEL=preview
+          npm run build:capacitor-ota
+          export CAPACITOR_OTA_CHANNEL=stable
+          npm run build:capacitor-ota
+
+      - name: Verify bridge and stable manifests plus bundle integrity
+        env:
+          CHANNELS: preview stable
+        run: |
+          node <<'NODE'
+          const { createHash } = require("node:crypto");
+          (async () => {
+            for (const channel of process.env.CHANNELS.split(" ")) {
+              const u = new URL("/api/latest", process.env.OTA_BASE);
+              u.searchParams.set("appId", process.env.APP_ID);
+              u.searchParams.set("runtime", process.env.RUNTIME);
+              u.searchParams.set("channel", channel);
+              const r = await fetch(u);
+              if (!r.ok) throw new Error(channel + " manifest HTTP " + r.status);
+              const m = await r.json();
+              if (m.appId !== process.env.APP_ID || m.runtime !== process.env.RUNTIME || m.channel !== channel) throw new Error(channel + " manifest identity mismatch");
+              const b = await fetch(m.url);
+              if (!b.ok) throw new Error(channel + " bundle HTTP " + b.status);
+              const bytes = Buffer.from(await b.arrayBuffer());
+              if (bytes.length !== m.size || createHash("sha256").update(bytes).digest("hex") !== m.checksum) throw new Error(channel + " bundle integrity mismatch");
+              console.log("Verified", channel, m.bundleId, bytes.length, "bytes");
+            }
+          })().catch(e => { console.error(e); process.exit(1); });
+          NODE
