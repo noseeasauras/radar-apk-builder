@@ -117,7 +117,7 @@ jobs:
           const next = source.replace(/versionCode\s+\d+/, "versionCode 4").replace(/versionName\s+"[^"]+"/, 'versionName "2.1.1"');
           fs.writeFileSync(file, next);
           NODE
-          echo "Production Android version set to 2.1.0 (versionCode 3)."
+          echo "Production Android version set to 2.1.1 (versionCode 4)."
 
       - name: Build installable ARM64 production APK
         working-directory: ${{ env.APP_DIR }}/android
@@ -131,6 +131,7 @@ jobs:
           fi
           chmod +x gradlew
           if ! ./gradlew --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a :app:assembleDebug > "$RUNNER_TEMP/gradle.log" 2>&1; then
+            tail -n 250 "$RUNNER_TEMP/gradle.log"
             echo "Build stopped: Capacitor Android build failed."; exit 1; fi
           APK="app/build/outputs/apk/debug/app-debug.apk"
           [ -f "$APK" ] || { echo "Build stopped: APK output missing."; exit 1; }
@@ -138,7 +139,7 @@ jobs:
           unzip -l "$APK" | grep -q 'assets/public/maplibre-gl-worker.mjs' || { echo "Build stopped: MapLibre worker missing."; exit 1; }
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           BADGING="$("$BT/aapt" dump badging "$APK" 2>/dev/null)"
-          echo "$BADGING" | grep -q "package: name='us.jdxlabs.myhdradar.capacitorota' versionCode='3' versionName='2.1.0'" || { echo "Build stopped: package ID or Android version is wrong."; exit 1; }
+          echo "$BADGING" | grep -q "package: name='us.jdxlabs.myhdradar.capacitorota' versionCode='4' versionName='2.1.1'" || { echo "Build stopped: package ID or Android version is wrong."; exit 1; }
           echo "$BADGING" | grep -q "application-label:'My HD Radar'" || { echo "Build stopped: launcher label is not My HD Radar."; exit 1; }
           "$BT/apksigner" verify "$APK" > /dev/null 2>&1 || { echo "Build stopped: APK signature verification failed."; exit 1; }
           KEY="$HOME/.android/debug.keystore"
@@ -151,8 +152,8 @@ jobs:
           cat > "$RUNNER_TEMP/BUILD.txt" <<EOF
           App: My HD Radar
           Package: us.jdxlabs.myhdradar.capacitorota
-          Version name: 2.1.0
-          Version code: 3
+          Version name: 2.1.1
+          Version code: 4
           Capacitor runtime: capacitor-production-1
           OTA channel: production
           Source ref: ${SOURCE_REF}
