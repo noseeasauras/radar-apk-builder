@@ -1,3 +1,5 @@
 Build the official My HD Radar Capacitor APK from the capacitor-production branch. Preserve the existing Android package ID and signing identity; verify launcher label, versionCode, runtime, and production OTA channel before publishing the private release.
 
 Retry after push-safe source_ref context fix.
+
+Retry after YAML heredoc indentation fix.
