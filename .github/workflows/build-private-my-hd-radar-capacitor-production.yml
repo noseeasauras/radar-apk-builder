@@ -7,6 +7,7 @@ on:
   push:
     paths:
       - ".github/workflows/build-private-my-hd-radar-capacitor-production.yml"
+      - ".triggers/build-my-hd-radar-production-apk"
   workflow_dispatch:
     inputs:
       source_ref:
@@ -190,5 +191,5 @@ EOF
           gh release create "$TAG" "$RUNNER_TEMP/My-HD-Radar.apk#My HD Radar production APK"  "$RUNNER_TEMP/My-HD-Radar.apk.sha256#APK SHA-256" "$RUNNER_TEMP/BUILD.txt#Build information" \
             --repo noseeasauras/radar \
             --title "My HD Radar — Production APK" \
-            --notes "Built from private source ref: ${SOURCE_REF}. Package: us.jdxlabs.myhdradar.capacitorota. This is the official My HD Radar Capacitor APK. It preserves the accepted preview's Android package ID and signing certificate so it can update that installation in place. Launcher label: My HD Radar. Version code: 3; version name: 2.1.0. Capacitor runtime: capacitor-production-1; OTA channel: production. The APK bundles the same native-v2 web export used by the password-protected family website. The previous Expo/MapLibre app has a different package ID and is left untouched." \
+            --notes "Built from private source ref: ${SOURCE_REF}. Package: us.jdxlabs.myhdradar.capacitorota. This is the official My HD Radar Capacitor APK. It preserves the accepted preview's Android package ID and signing certificate so it can update that installation in place. Launcher label: My HD Radar. Version code: 3; version name: 2.1.0. Capacitor runtime: capacitor-production-1; OTA channel: production. The APK bundles the same native-v2 web export used by the password-protected family website. The previous Expo/MapLibre app has a different package ID and is left untouched."
             echo "Production APK published to a private release in the private radar repository."
