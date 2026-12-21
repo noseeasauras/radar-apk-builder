@@ -114,7 +114,7 @@ jobs:
           const file = "android/app/build.gradle";
           const source = fs.readFileSync(file, "utf8");
           if (!/versionCode\s+\d+/.test(source) || !/versionName\s+"[^"]+"/.test(source)) throw new Error("Generated Android version fields were not found.");
-          const next = source.replace(/versionCode\s+\d+/, "versionCode 3").replace(/versionName\s+"[^"]+"/, 'versionName "2.1.0"');
+          const next = source.replace(/versionCode\s+\d+/, "versionCode 4").replace(/versionName\s+"[^"]+"/, 'versionName "2.1.1"');
           fs.writeFileSync(file, next);
           NODE
           echo "Production Android version set to 2.1.0 (versionCode 3)."
@@ -191,5 +191,5 @@ jobs:
           gh release create "$TAG" "$RUNNER_TEMP/My-HD-Radar.apk#My HD Radar production APK"  "$RUNNER_TEMP/My-HD-Radar.apk.sha256#APK SHA-256" "$RUNNER_TEMP/BUILD.txt#Build information" \
             --repo noseeasauras/radar \
             --title "My HD Radar — Production APK" \
-            --notes "Built from private source ref: ${SOURCE_REF}. Package: us.jdxlabs.myhdradar.capacitorota. This is the official My HD Radar Capacitor APK. It preserves the accepted preview's Android package ID and signing certificate so it can update that installation in place. Launcher label: My HD Radar. Version code: 3; version name: 2.1.0. Capacitor runtime: capacitor-production-1; OTA channel: production. The APK bundles the same native-v2 web export used by the password-protected family website. The previous Expo/MapLibre app has a different package ID and is left untouched."
+            --notes "Built from private source ref: ${SOURCE_REF}. Package: us.jdxlabs.myhdradar.capacitorota. This is the official My HD Radar Capacitor APK. It preserves the accepted preview's Android package ID and signing certificate so it can update that installation in place. Launcher label: My HD Radar. Version code: 4; version name: 2.1.1. Capacitor runtime: capacitor-production-1; OTA channel: production. The APK bundles the same native-v2 web export used by the password-protected family website. The previous Expo/MapLibre app has a different package ID and is left untouched."
             echo "Production APK published to a private release in the private radar repository."
