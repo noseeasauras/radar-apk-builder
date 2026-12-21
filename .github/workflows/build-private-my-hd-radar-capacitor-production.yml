@@ -13,7 +13,7 @@ on:
       source_ref:
         description: Private My HD Radar Capacitor branch or commit
         required: true
-        default: capacitor-production
+        default: capacitor-production-fixes
         type: string
 
 permissions:
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      SOURCE_REF: ${{ github.event.inputs.source_ref || 'capacitor-production' }}
+      SOURCE_REF: ${{ github.event.inputs.source_ref || 'capacitor-production-fixes' }}
       APP_DIR: private-source/native-v2
     steps:
       - name: Check out private My HD Radar source
