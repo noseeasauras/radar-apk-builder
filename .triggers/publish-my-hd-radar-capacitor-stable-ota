@@ -2,3 +2,6 @@ Publish the isolated My HD Radar Capacitor stable OTA channel and one-time previ
 
 Source revision: 3a4a2d6e641d7932e856a26f3e9c215be5bdb4ac
 Scroll behavior update: no bounce, no overscroll, smooth momentum only.
+
+Home framing update: one-time launch camera centered on saved Home at the screenshot's standard 50-mile radius; then preserve subsequent user pan/zoom.
+Source branch: capacitor-preview (latest).
