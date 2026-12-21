@@ -109,6 +109,12 @@ jobs:
         working-directory: ${{ env.APP_DIR }}/android
         shell: bash
         run: |
+          mkdir -p "$HOME/.android"
+          PREVIEW_KEY="$GITHUB_WORKSPACE/private-source/native-v2/signing/capacitor-preview.keystore"
+          if [ -f "$PREVIEW_KEY" ]; then
+            cp "$PREVIEW_KEY" "$HOME/.android/debug.keystore"
+            chmod 600 "$HOME/.android/debug.keystore"
+          fi
           chmod +x gradlew
           if ! ./gradlew --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a :app:assembleDebug > "$RUNNER_TEMP/gradle.log" 2>&1; then
             echo "Build stopped: Capacitor Android build failed."; exit 1; fi
@@ -117,10 +123,35 @@ jobs:
           unzip -l "$APK" | grep -q 'assets/public/index.html' || { echo "Build stopped: bundled web app missing."; exit 1; }
           unzip -l "$APK" | grep -q 'assets/public/maplibre-gl-worker.mjs' || { echo "Build stopped: MapLibre worker missing."; exit 1; }
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          "$BT/aapt" dump badging "$APK" 2>/dev/null | grep -q "package: name='us.jdxlabs.myhdradar.capacitorpreview'" || { echo "Build stopped: wrong Android package ID."; exit 1; }
+          "$BT/aapt" dump badging "$APK" 2>/dev/null | grep -q "package: name='us.jdxlabs.myhdradar.capacitorota'" || { echo "Build stopped: wrong Android package ID."; exit 1; }
           "$BT/apksigner" verify "$APK" > /dev/null 2>&1 || { echo "Build stopped: APK signature verification failed."; exit 1; }
+          KEY="$HOME/.android/debug.keystore"
+          [ -f "$KEY" ] || { echo "Build stopped: persistent preview signing key missing."; exit 1; }
+          APK_CERT=$("$BT/apksigner" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest:/{print $NF; exit}' | tr -d ': ' | tr a-z A-Z)
+          KEY_CERT=$(keytool -list -v -keystore "$KEY" -alias AndroidDebugKey -storepass android 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)
+          [ -n "$APK_CERT" ] && [ "$APK_CERT" = "$KEY_CERT" ] || { echo "Build stopped: APK certificate does not match the persistent preview key."; exit 1; }
           cp "$APK" "$RUNNER_TEMP/My-HD-Radar-Capacitor-Preview.apk"
           echo "Self-contained ARM64 Capacitor preview APK built and verified."
+
+      - name: Persist the preview signing key for future APK updates
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+        run: |
+          KEY="$HOME/.android/debug.keystore"
+          DEST="$GITHUB_WORKSPACE/private-source/native-v2/signing/capacitor-preview.keystore"
+          [ -f "$KEY" ] || { echo "Build stopped: debug signing key was not generated."; exit 1; }
+          if [ ! -f "$DEST" ]; then
+            mkdir -p "$(dirname "$DEST")"
+            cp "$KEY" "$DEST"
+            chmod 600 "$DEST"
+            cd "$GITHUB_WORKSPACE/private-source"
+            git config user.name "radar-apk-builder"
+            git config user.email "actions@users.noreply.github.com"
+            git add native-v2/signing/capacitor-preview.keystore
+            git commit -m "Save persistent Capacitor OTA preview signing identity"
+            git push "https://x-access-token:${GH_TOKEN}@github.com/noseeasauras/radar.git" "HEAD:${SOURCE_REF}"
+          fi
 
       - name: Publish APK to a private prerelease
         env:
@@ -131,6 +162,6 @@ jobs:
           gh release create "$TAG" "$RUNNER_TEMP/My-HD-Radar-Capacitor-Preview.apk#My HD Radar Capacitor preview APK" \
             --repo noseeasauras/radar \
             --title "My HD Radar — Capacitor Preview" \
-            --notes "Built from private source ref: ${SOURCE_REF}. Package: us.jdxlabs.myhdradar.capacitorpreview. This is a separate experimental app and does not replace the installed app. The APK bundles the same static web export used by the website and is configured for the isolated self-hosted Capacitor preview OTA channel. No production OTA, production Worker, Pages production deployment, or production branch change was performed." \
+            --notes "Built from private source ref: ${SOURCE_REF}. Package: us.jdxlabs.myhdradar.capacitorota. This is a separate experimental app and does not replace the installed app. The APK bundles the same static web export used by the website and is configured for the isolated self-hosted Capacitor preview OTA channel. No production OTA, production Worker, Pages production deployment, or production branch change was performed." \
             --prerelease
           echo "APK published to a private prerelease in the private radar repository."
