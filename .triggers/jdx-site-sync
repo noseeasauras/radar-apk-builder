@@ -31,3 +31,5 @@ Final Radar source commit a67592b6916da2b0c6fd383909ce8d02324a8ff0; OTA update 8
 2026-12-21: final radar-only family-site sync after production APK builder recorded the Capacitor lockfile; include current production branch head f19c19d98fb0b7d7dcb95f00b9f91f3abe3eb17c. JDX-SITE-SYNC: radar-only
 
 2026-12-21: final My HD Radar family-site sync after stabilizing the Capacitor lockfile timestamp; production source c01d3d4d70bcdcd711d37ecef1c52e04995fd4a0. JDX-SITE-SYNC: radar-only
+
+2026-12-21: radar-only rebuild after matching the in-app version label to production APK 2.1.2; production source 80fbe53b492634e2f088c754528478ea65d3fff4. JDX-SITE-SYNC: radar-only
