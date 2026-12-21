@@ -74,6 +74,7 @@ jobs:
           if ! npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm-ci.log" 2>&1; then
             echo "Build stopped: dependency installation failed."; exit 1; fi
           if ! npm run typecheck > "$RUNNER_TEMP/tsc.log" 2>&1; then
+            cat "$RUNNER_TEMP/tsc.log"
             echo "Build stopped: TypeScript validation failed."; exit 1; fi
           if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
             cat "$RUNNER_TEMP/tests.log"
