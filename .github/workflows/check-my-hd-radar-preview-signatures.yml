@@ -16,33 +16,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Probe the runner debug keystore certificate
+      - name: Test the React Native template debug keystore against the production certificate
         shell: bash
         run: |
           set -uo pipefail
-          echo "probe step started"
-          mkdir -p "$HOME/.android"
-          KEY="$HOME/.android/debug.keystore"
-          if [ -f "$KEY" ]; then
-            ls -la "$HOME/.android" || true
-            DIGEST="$(keytool -list -v -keystore "$KEY" -alias AndroidDebugKey -storepass android 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)"
-            echo "runner debug keystore digest: $DIGEST"
-            echo "RUNNER_DEBUG_CERT_SHA256=$DIGEST" >> "$GITHUB_ENV"
-          else
-            echo "no preinstalled debug.keystore on this runner image"
-            echo "RUNNER_DEBUG_CERT_SHA256=NONE" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP"
+          curl -sL -o rn.tgz https://registry.npmjs.org/react-native/-/react-native-0.88.1.tgz
+          tar -xzf rn.tgz package/template/android/app/debug.keystore 2>/dev/null || tar -tzf rn.tgz | grep -i debug.keystore || true
+          KS="package/template/android/app/debug.keystore"
+          if [ ! -f "$KS" ]; then
+            KS="$(tar -tzf rn.tgz | grep -i 'debug.keystore' | head -1)"
+            [ -n "$KS" ] && tar -xzf rn.tgz "$KS" || true
           fi
-          echo "probe step finished"
+          if [ -n "${KS:-}" ] && [ -f "$KS" ]; then
+            DIGEST="$(keytool -list -v -keystore "$KS" -alias androiddebugkey -storepass android 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)"
+            echo "React Native template debug keystore certificate SHA-256: $DIGEST"
+            echo "RN_TEMPLATE_CERT_SHA256=$DIGEST" >> "$GITHUB_ENV"
+            if [ "$DIGEST" = "FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C" ]; then
+              echo "MATCH: the installed production app is signed with the public React Native template debug keystore."
+              cp "$KS" "$RUNNER_TEMP/rn-template-debug.keystore"
+              echo "RN_KEY_MATCHED=yes" >> "$GITHUB_ENV"
+            else
+              echo "The template keystore does not match the production certificate."
+              echo "RN_KEY_MATCHED=no" >> "$GITHUB_ENV"
+            fi
+          else
+            echo "No debug.keystore found in the react-native package template."
+            echo "RN_TEMPLATE_CERT_SHA256=NOTFOUND" >> "$GITHUB_ENV"
+            echo "RN_KEY_MATCHED=no" >> "$GITHUB_ENV"
+          fi
 
-      - name: Capture the production-matching key if the certificate matches
-        if: env.RUNNER_DEBUG_CERT_SHA256 == 'FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C'
-        shell: bash
-        run: |
-          cp "$HOME/.android/debug.keystore" "$RUNNER_TEMP/radar-v2-debug.keystore"
-          echo "KEY_CAPTURED=yes" >> "$GITHUB_ENV"
-          echo "production signing key found on the runner and staged"
-
-      - name: Publish probe result and any captured key to the private radar repository
+      - name: Publish the template keystore result to the private radar repository
         env:
           GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
         shell: bash
@@ -54,28 +58,27 @@ jobs:
           git config user.name "radar-apk-builder"
           git config user.email "actions@users.noreply.github.com"
           mkdir -p private/signing
-          REPORT="private/signing/runner-keystore-probe-2026-12-21.txt"
+          REPORT="private/signing/rn-template-probe-2026-12-21.txt"
           echo "Probe time: $(date -u -Iseconds)" > "$REPORT"
-          echo "Runner debug keystore certificate SHA-256: ${{ env.RUNNER_DEBUG_CERT_SHA256 }}" >> "$REPORT"
+          echo "React Native template debug certificate SHA-256: ${{ env.RN_TEMPLATE_CERT_SHA256 }}" >> "$REPORT"
           echo "Target (installed production app) FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C" >> "$REPORT"
-          echo "Key captured: ${{ env.KEY_CAPTURED }}" >> "$REPORT"
-          if [ "${{ env.KEY_CAPTURED }}" = "yes" ]; then
-            cp "$RUNNER_TEMP/radar-v2-debug.keystore" private/signing/radar-v2-debug.keystore
+          echo "Matched: ${{ env.RN_KEY_MATCHED }}" >> "$REPORT"
+          if [ "${{ env.RN_KEY_MATCHED }}" = "yes" ]; then
+            cp "$RUNNER_TEMP/rn-template-debug.keystore" private/signing/rn-template-debug.keystore
             printf '%s\n' \
-              "Captured from the GitHub-hosted runner image on 2026-12-21." \
-              "Certificate SHA-256 FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C" \
-              "matches every released My HD Radar V2 APK (package dev.pages.myradarsuite.preview)," \
-              "including the installed production app. Standard debug credentials: storepass android," \
-              "keypass android, alias AndroidDebugKey. Sign any replacement APK with this keystore" \
-              "to install over the production app." \
-              > private/signing/radar-v2-debug.README
+              "The installed My HD Radar production app (dev.pages.myradarsuite.preview) is signed with" \
+              "the public React Native template debug keystore (react-native@0.88.1 template)." \
+              "Certificate SHA-256 FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C." \
+              "Credentials: storepass android, keypass android, alias androiddebugkey." \
+              "Any replacement APK signed with this keystore installs over the installed app." \
+              > private/signing/rn-template-debug.README
           fi
           git add private/signing
-          git commit -m "Runner debug keystore probe result (and key capture if it matched)"
+          git commit -m "React Native template debug keystore probe vs production certificate"
           git push origin HEAD:main
-          echo "probe result published to radar main"
+          echo "template probe published"
 
-      - name: Publish a failure trace to the private radar repository on error
+      - name: Publish a failure trace on error
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
@@ -88,10 +91,7 @@ jobs:
           git config user.name "radar-apk-builder"
           git config user.email "actions@users.noreply.github.com"
           mkdir -p private/build-logs
-          {
-            echo "probe-audit failure trace $(date -u -Iseconds) run ${{ github.run_id }}"
-            echo "digest env: ${{ env.RUNNER_DEBUG_CERT_SHA256 }} captured: ${{ env.KEY_CAPTURED }}"
-          } > "private/build-logs/probe-audit-${{ github.run_id }}.txt"
+          echo "rn-template probe failure $(date -u -Iseconds) run ${{ github.run_id }} cert=${{ env.RN_TEMPLATE_CERT_SHA256 }}" > "private/build-logs/rn-probe-${{ github.run_id }}.txt"
           git add private/build-logs
-          git commit -m "Keystore probe failure trace" || exit 0
+          git commit -m "RN template probe failure trace" || exit 0
           git push origin HEAD:main || true
