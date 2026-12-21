@@ -1,4 +1,4 @@
-name: Audit My HD Radar preview signing identities
+successfully downloaded text file (SHA: 790a54fbb09bae6bfc19d0bf640caf2a3144617d)name: Audit My HD Radar preview signing identities
 
 on:
   push:
@@ -24,16 +24,19 @@ jobs:
           cd "$RUNNER_TEMP"
           TARGET="FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C"
           KS=""
-          curl -fsSL -o rn-raw.keystore https://raw.githubusercontent.com/facebook/react-native/v0.88.1/template/android/app/debug.keystore && KS="$PWD/rn-raw.keystore"
-          if [ -z "$KS" ] || [ ! -f "$KS" ]; then
-            curl -fsSL -o rn.tgz https://registry.npmjs.org/react-native/-/react-native-0.88.1.tgz
-            MEMBER=$(tar -tzf rn.tgz | grep -i "debug.keystore" | head -1)
+          for TARBALL in \
+            "https://registry.npmjs.org/@expo/cli/-/cli-58.1.25.tgz" \
+            "https://registry.npmjs.org/react-native/-/react-native-0.88.1.tgz"; do
+            echo "checking $TARBALL"
+            curl -fsSL -o pkg.tgz "$TARBALL" || continue
+            MEMBER=$(tar -tzf pkg.tgz | grep -i "debug.keystore" | head -1)
             echo "tarball member: $MEMBER"
             if [ -n "$MEMBER" ]; then
-              tar -xzf rn.tgz "$MEMBER"
+              tar -xzf pkg.tgz "$MEMBER"
               KS="$PWD/$MEMBER"
+              break
             fi
-          fi
+          done
           echo "keystore file: $KS"
           if [ -n "$KS" ] && [ -f "$KS" ]; then
             DIGEST=$(keytool -list -v -keystore "$KS" -storepass android 2>/dev/null | awk -F": " "/SHA256:/{print \$2; exit}" | tr -d ": " | tr "a-z" "A-Z")
