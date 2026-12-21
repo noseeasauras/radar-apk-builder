@@ -62,10 +62,10 @@ jobs:
             cat "$RUNNER_TEMP/capacitor-fingerprint.log"
             echo "Build stopped: Capacitor native fingerprint could not be recorded safely."; exit 1; fi
           cd "$GITHUB_WORKSPACE/private-source"
-          if ! git diff --quiet -- native-v2/package-lock.json native-v2/capacitor-native.lock.json; then
+          git add native-v2/package-lock.json native-v2/capacitor-native.lock.json
+          if ! git diff --cached --quiet; then
             git config user.name "radar-apk-builder"
             git config user.email "actions@users.noreply.github.com"
-            git add native-v2/package-lock.json native-v2/capacitor-native.lock.json
             git commit -m "Lock Capacitor preview dependencies and native runtime fingerprint"
             git push "https://x-access-token:${GH_TOKEN}@github.com/noseeasauras/radar.git" "HEAD:${SOURCE_REF}"
           fi
