@@ -5,3 +5,5 @@ Retry with direct Cloudflare KV API upload; preserve bundle-first, manifest-last
 Publication request: verified family-site sync at 2026-12-21T09:41Z; source commit 40ce6c5bac21af5f8770932ef5e8f831e39fb400.
 
 Production OTA duplicate-download fix: reuse an already-downloaded bundle via LiveUpdate.getBundles() instead of calling downloadBundle() twice. Publish against exact source commit f19c19d98fb0b7d7dcb95f00b9f91f3abe3eb17c after the matching family-site sync.
+
+Retry production OTA after the family-site /radar page passed its build and live checks at exact source SHA c01d3d4d70bcdcd711d37ecef1c52e04995fd4a0. Duplicate downloaded bundle handling and stable build-source fingerprint timestamps are included.
