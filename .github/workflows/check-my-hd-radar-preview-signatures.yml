@@ -1,4 +1,4 @@
-name: Verify My HD Radar Capacitor preview signing identity
+name: Audit My HD Radar preview signing identities
 
 on:
   push:
@@ -10,35 +10,78 @@ permissions:
   contents: read
 
 jobs:
-  compare:
+  audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Download installed-preview candidate APKs
+
+      - name: Audit every release APK in the private radar repository
+        env:
+          GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          REPO=noseeasauras/radar
+          OUT="$RUNNER_TEMP/signing-audit.txt"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          : > "$OUT"
+          echo "== My HD Radar APK signing audit $(date -u -Iseconds) ==" >> "$OUT"
+          TAGS="$(gh release list --repo "$REPO" --limit 100 --json tagName --jq '.[].tagName' || true)"
+          COUNT=0
+          for TAG in $TAGS; do
+            ASSETS="$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' || true)"
+            for A in $ASSETS; do
+              case "$A" in
+                *.apk) ;;
+                *) continue ;;
+              esac
+              D="$RUNNER_TEMP/$TAG"
+              rm -rf "$D"; mkdir -p "$D"
+              if ! gh release download "$TAG" --repo "$REPO" --pattern "$A" --dir "$D" >/dev/null 2>&1; then
+                echo "$TAG | $A | download failed" >> "$OUT"
+                continue
+              fi
+              APK="$D/$A"
+              COUNT=$((COUNT+1))
+              PKG="$("$BT/aapt" dump badging "$APK" 2>/dev/null | head -1)"
+              PKGNAME="$(echo "$PKG" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")"
+              VCODE="$(echo "$PKG" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
+              VNAME="$(echo "$PKG" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+              APKHASH="$(sha256sum "$APK" | awk '{print $1}')"
+              if "$BT/apksigner" verify --print-certs "$APK" >/dev/null 2>&1; then
+                CERT="$("$BT/apksigner" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest:/{print $NF; exit}' | tr -d ': ' | tr a-z A-Z)"
+              else
+                CERT="SIGNATURE-VERIFY-FAILED"
+              fi
+              echo "$TAG | $A | package=$PKGNAME | versionName=$VNAME | versionCode=$VCODE | apkSha256=$APKHASH | certSha256=$CERT" >> "$OUT"
+            done
+          done
+          echo "Audited $COUNT APK assets across all releases."
+          cat "$OUT"
+          echo "AUDITED=$COUNT" >> "$GITHUB_ENV"
+          mkdir -p signing-audit
+          cp "$OUT" "signing-audit/signing-audit-$(date -u +%Y-%m-%d).txt"
+
+      - name: Publish the audit report to the private radar repository
+        if: env.AUDITED != '0'
         env:
           GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          for tag in my-hd-radar-capacitor-preview-16-1 my-hd-radar-capacitor-preview-18-1 my-hd-radar-capacitor-preview-19-1; do
-            mkdir -p "$RUNNER_TEMP/$tag"
-            gh release download "$tag" --repo noseeasauras/radar --pattern "My-HD-Radar-Capacitor-Preview.apk" --dir "$RUNNER_TEMP/$tag"
-          done
-          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          for tag in my-hd-radar-capacitor-preview-16-1 my-hd-radar-capacitor-preview-18-1 my-hd-radar-capacitor-preview-19-1; do
-            APK="$RUNNER_TEMP/$tag/My-HD-Radar-Capacitor-Preview.apk"
-            CERT=$("$BT/apksigner" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest:/{print $NF; exit}' | tr -d ': ' | tr a-z A-Z)
-            [ -n "$CERT" ] || { echo "Could not read signing certificate for $tag"; exit 1; }
-            echo "$tag certificate SHA-256: $CERT"
-            echo "$tag=$CERT" >> "$RUNNER_TEMP/preview-certs.txt"
-          done
-          C16="$(grep '^my-hd-radar-capacitor-preview-16-1=' "$RUNNER_TEMP/preview-certs.txt" | cut -d= -f2)"
-          C19="$(grep '^my-hd-radar-capacitor-preview-19-1=' "$RUNNER_TEMP/preview-certs.txt" | cut -d= -f2)"
-          if [ "$C16" = "$C19" ]; then
-            echo "SIGNATURE_COMPATIBLE=true"
-            echo "Preview 19-1 can update preview 16-1 in place."
+          rm -rf private-audit
+          git clone --depth 1 --no-single-branch "https://x-access-token:${GH_TOKEN}@github.com/noseeasauras/radar.git" private-audit
+          cd private-audit
+          git config user.name "radar-apk-builder"
+          git config user.email "actions@users.noreply.github.com"
+          mkdir -p private/signing-audit
+          cp ../signing-audit/signing-audit-*.txt private/signing-audit/
+          git add private/signing-audit
+          if git diff --cached --quiet; then
+            echo "Audit report unchanged; nothing to publish."
           else
-            echo "SIGNATURE_COMPATIBLE=false"
-            echo "Preview 19-1 has a different debug signing identity from preview 16-1."
+            git commit -m "Signing audit: record certificate digests of every released preview APK"
+            git push origin HEAD:main
+            echo "Audit report published to private/signing-audit on radar main."
           fi
