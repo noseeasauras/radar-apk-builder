@@ -1,0 +1,130 @@
+name: Publish private My HD Radar Capacitor production OTA
+
+# Publishes the production web bundle to the existing dedicated My HD Radar OTA Worker.
+# Preview and production are isolated by channel/runtime keys in the same KV namespace.
+on:
+  push:
+    paths:
+      - ".triggers/publish-my-hd-radar-production-ota"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private My HD Radar production source branch or commit
+        required: true
+        default: capacitor-production
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-my-hd-radar-capacitor-production-ota
+  cancel-in-progress: false
+
+jobs:
+  publish-production-ota:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SOURCE_REF: ${{ github.event.inputs.source_ref || 'capacitor-production' }}
+      APP_DIR: private-source/native-v2
+      OTA_BASE: https://my-hd-radar-capacitor-updates.noseeasauras.workers.dev
+      APP_ID: us.jdxlabs.myhdradar.capacitorota
+      RUNTIME: capacitor-production-1
+      CHANNEL: production
+      KV_NAMESPACE_ID: 64bcf49a429f46bba00095513d7104cd
+    steps:
+      - name: Check out private My HD Radar production source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/radar
+          ref: ${{ github.event.inputs.source_ref || 'capacitor-production' }}
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install and validate the production source
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          if ! npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm-ci.log" 2>&1; then
+            echo "OTA publish stopped: dependency installation failed."; exit 1; fi
+          if ! npm run typecheck > "$RUNNER_TEMP/tsc.log" 2>&1; then
+            cat "$RUNNER_TEMP/tsc.log"
+            echo "OTA publish stopped: TypeScript validation failed."; exit 1; fi
+          if ! npm test > "$RUNNER_TEMP/tests.log" 2>&1; then
+            cat "$RUNNER_TEMP/tests.log"
+            echo "OTA publish stopped: unit tests failed."; exit 1; fi
+          node scripts/capacitor-preflight.mjs
+          grep -q "CAPACITOR_RUNTIME_VERSION: capacitor-production-1" capacitor.config.ts
+          grep -q 'CAPACITOR_CHANNEL = "production"' src/services/updates.web.ts
+          echo "Production runtime, channel, typecheck, and tests verified."
+
+      - name: Export the shared production web application
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          if ! npm run build:web > "$RUNNER_TEMP/web-build.log" 2>&1; then
+            echo "OTA publish stopped: web export failed."; exit 1; fi
+          test -f dist-web/index.html
+          test -f dist-web/maplibre-gl-worker.mjs
+          echo "Shared production web export verified."
+
+      - name: Check the existing OTA Worker
+        shell: bash
+        run: |
+          curl --fail --silent --show-error "$OTA_BASE/api/health" > "$RUNNER_TEMP/ota-health.json"
+          grep -q '"ok":true' "$RUNNER_TEMP/ota-health.json"
+          echo "Existing My HD Radar OTA Worker is healthy."
+
+      - name: Publish the production channel bundle to Cloudflare KV
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if ! npm run build:capacitor-ota > "$RUNNER_TEMP/ota-publish.log" 2>&1; then
+            cat "$RUNNER_TEMP/ota-publish.log"
+            echo "OTA publish stopped: Cloudflare KV upload failed."; exit 1; fi
+          cat "$RUNNER_TEMP/ota-publish.log"
+
+      - name: Verify the live production manifest and bundle checksum
+        shell: bash
+        run: |
+          node <<'NODE'
+          const { createHash } = require("node:crypto");
+          (async () => {
+            const latest = new URL("/api/latest", process.env.OTA_BASE);
+            latest.searchParams.set("appId", process.env.APP_ID);
+            latest.searchParams.set("runtime", process.env.RUNTIME);
+            latest.searchParams.set("channel", process.env.CHANNEL);
+            const response = await fetch(latest);
+            if (!response.ok) throw new Error("Production manifest request failed: " + response.status);
+            const manifest = await response.json();
+            if (manifest.appId !== process.env.APP_ID ||
+                manifest.runtime !== process.env.RUNTIME ||
+                manifest.channel !== process.env.CHANNEL) {
+              throw new Error("Production manifest identity mismatch.");
+            }
+            if (!manifest.bundleId || !manifest.checksum || !manifest.url || !manifest.size) {
+              throw new Error("Production manifest is incomplete.");
+            }
+            if (!manifest.url.startsWith(process.env.OTA_BASE + "/bundles/")) {
+              throw new Error("Production bundle URL points outside the My HD Radar OTA Worker.");
+            }
+            const bundleResponse = await fetch(manifest.url);
+            if (!bundleResponse.ok) throw new Error("Production bundle download failed: " + bundleResponse.status);
+            const bytes = Buffer.from(await bundleResponse.arrayBuffer());
+            const checksum = createHash("sha256").update(bytes).digest("hex");
+            if (bytes.length !== manifest.size || checksum !== manifest.checksum) {
+              throw new Error("Production bundle size or SHA-256 verification failed.");
+            }
+            console.log("Verified production OTA:", manifest.bundleId, "bytes:", bytes.length, "runtime:", manifest.runtime, "channel:", manifest.channel);
+          })().catch(error => { console.error(error); process.exit(1); });
+          NODE
