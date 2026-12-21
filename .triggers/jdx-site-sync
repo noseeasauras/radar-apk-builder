@@ -18,3 +18,5 @@ Final Radar source commit a67592b6916da2b0c6fd383909ce8d02324a8ff0; OTA update 8
 2026-12-21: retry radar-only family Worker deployment from the corrected redirect source commit 2c543480. JDX-SITE-SYNC: radar-only
 
 2026-12-21: switch authenticated family-site radar page to the capacitor-production source branch. JDX-SITE-SYNC: radar-only
+
+2026-12-21: resync production My HD Radar source SHA after OTA publisher hardening. JDX-SITE-SYNC: radar-only
