@@ -1,7 +1,7 @@
 name: Build private My HD Radar Capacitor preview APK
 
-# Manual-only. Builds the current shared native-v2 web export inside a Capacitor Android shell.
-# Rebuild after updating the radar-loop palette default regression test.
+# Builds the current shared native-v2 web export inside a separate Capacitor preview APK.
+# This iteration includes the active Home/search marker, 3.7 px county lines, and the self-hosted OTA preview client.
 # It never deploys Pages, publishes OTA, or changes the installed production app.
 on:
   push:
@@ -128,6 +128,6 @@ jobs:
           gh release create "$TAG" "$RUNNER_TEMP/My-HD-Radar-Capacitor-Preview.apk#My HD Radar Capacitor preview APK" \
             --repo noseeasauras/radar \
             --title "My HD Radar — Capacitor Preview" \
-            --notes "Built from private source ref: ${SOURCE_REF}. Package: us.jdxlabs.myhdradar.capacitorpreview. This is a separate experimental app and does not replace the installed app. The APK bundles the same static web export used by the website. No OTA update, Worker deployment, Pages deployment, or production change was performed." \
+            --notes "Built from private source ref: ${SOURCE_REF}. Package: us.jdxlabs.myhdradar.capacitorpreview. This is a separate experimental app and does not replace the installed app. The APK bundles the same static web export used by the website and is configured for the isolated self-hosted Capacitor preview OTA channel. No production OTA, production Worker, Pages production deployment, or production branch change was performed." \
             --prerelease
           echo "APK published to a private prerelease in the private radar repository."
