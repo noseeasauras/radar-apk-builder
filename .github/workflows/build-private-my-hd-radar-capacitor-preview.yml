@@ -3,6 +3,7 @@ name: Build private My HD Radar Capacitor preview APK
 # Builds the current shared native-v2 web export inside a separate Capacitor preview APK.
 # This iteration includes the active Home/search marker, 3.7 px county lines, and the self-hosted OTA preview client.
 # It never deploys Pages, publishes OTA, or changes the installed production app.
+# Rebuild requested to refresh the self-contained native bridge and embedded OTA client after stable-channel migration.
 on:
   push:
     paths:
