@@ -149,17 +149,17 @@ jobs:
           cp "$APK" "$RUNNER_TEMP/My-HD-Radar.apk"
           sha256sum "$RUNNER_TEMP/My-HD-Radar.apk" > "$RUNNER_TEMP/My-HD-Radar.apk.sha256"
           cat > "$RUNNER_TEMP/BUILD.txt" <<EOF
-App: My HD Radar
-Package: us.jdxlabs.myhdradar.capacitorota
-Version name: 2.1.0
-Version code: 3
-Capacitor runtime: capacitor-production-1
-OTA channel: production
-Source ref: ${SOURCE_REF}
-Source commit: $(git -C "$GITHUB_WORKSPACE/private-source" rev-parse HEAD)
-Signing certificate SHA-256: ${APK_CERT}
-APK SHA-256: $(cut -d ' ' -f 1 "$RUNNER_TEMP/My-HD-Radar.apk.sha256")
-EOF
+          App: My HD Radar
+          Package: us.jdxlabs.myhdradar.capacitorota
+          Version name: 2.1.0
+          Version code: 3
+          Capacitor runtime: capacitor-production-1
+          OTA channel: production
+          Source ref: ${SOURCE_REF}
+          Source commit: $(git -C "$GITHUB_WORKSPACE/private-source" rev-parse HEAD)
+          Signing certificate SHA-256: ${APK_CERT}
+          APK SHA-256: $(cut -d ' ' -f 1 "$RUNNER_TEMP/My-HD-Radar.apk.sha256")
+          EOF
           echo "Self-contained ARM64 My HD Radar production APK built and verified."
 
       - name: Ensure the established signing key is available for production APK updates
