@@ -7,3 +7,5 @@ Publication request: verified family-site sync at 2026-12-21T09:41Z; source comm
 Production OTA duplicate-download fix: reuse an already-downloaded bundle via LiveUpdate.getBundles() instead of calling downloadBundle() twice. Publish against exact source commit f19c19d98fb0b7d7dcb95f00b9f91f3abe3eb17c after the matching family-site sync.
 
 Retry production OTA after the family-site /radar page passed its build and live checks at exact source SHA c01d3d4d70bcdcd711d37ecef1c52e04995fd4a0. Duplicate downloaded bundle handling and stable build-source fingerprint timestamps are included.
+
+2026-12-21: publish production OTA after in-app version label fix; source 80fbe53b492634e2f088c754528478ea65d3fff4, family-site build synced at 2026-12-21T21:28:13Z.
