@@ -1,6 +1,4 @@
-successfully downloaded text file (SHA: c3b9ea14b6c890b18d09afbcbd3eee7cf300c5e4)name: Audit My HD Radar preview signing identities
-
-# retry attempt 2 (previous run died silently)
+name: Audit My HD Radar preview signing identities
 
 on:
   push:
@@ -18,37 +16,43 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Test the React Native template debug keystore against the production certificate
+      - name: Probe the React Native template debug keystore
         shell: bash
         run: |
-          set -uo pipefail
+          set -x
+          exec > >(tee "$RUNNER_TEMP/probe.log") 2>&1
           cd "$RUNNER_TEMP"
-          curl -sL -o rn.tgz https://registry.npmjs.org/react-native/-/react-native-0.88.1.tgz
-          tar -xzf rn.tgz package/template/android/app/debug.keystore 2>/dev/null || tar -tzf rn.tgz | grep -i debug.keystore || true
-          KS="package/template/android/app/debug.keystore"
-          if [ ! -f "$KS" ]; then
-            KS="$(tar -tzf rn.tgz | grep -i 'debug.keystore' | head -1)"
-            [ -n "$KS" ] && tar -xzf rn.tgz "$KS" || true
+          TARGET="FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C"
+          KS=""
+          curl -fsSL -o rn-raw.keystore https://raw.githubusercontent.com/facebook/react-native/v0.88.1/template/android/app/debug.keystore && KS="$PWD/rn-raw.keystore"
+          if [ -z "$KS" ] || [ ! -f "$KS" ]; then
+            curl -fsSL -o rn.tgz https://registry.npmjs.org/react-native/-/react-native-0.88.1.tgz
+            MEMBER=$(tar -tzf rn.tgz | grep -i "debug.keystore" | head -1)
+            echo "tarball member: $MEMBER"
+            if [ -n "$MEMBER" ]; then
+              tar -xzf rn.tgz "$MEMBER"
+              KS="$PWD/$MEMBER"
+            fi
           fi
-          if [ -n "${KS:-}" ] && [ -f "$KS" ]; then
-            DIGEST="$(keytool -list -v -keystore "$KS" -alias androiddebugkey -storepass android 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)"
-            echo "React Native template debug keystore certificate SHA-256: $DIGEST"
+          echo "keystore file: $KS"
+          if [ -n "$KS" ] && [ -f "$KS" ]; then
+            DIGEST=$(keytool -list -v -keystore "$KS" -storepass android 2>/dev/null | awk -F": " "/SHA256:/{print \$2; exit}" | tr -d ": " | tr "a-z" "A-Z")
+            echo "RN template debug certificate SHA-256: $DIGEST"
             echo "RN_TEMPLATE_CERT_SHA256=$DIGEST" >> "$GITHUB_ENV"
-            if [ "$DIGEST" = "FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C" ]; then
-              echo "MATCH: the installed production app is signed with the public React Native template debug keystore."
+            if [ "$DIGEST" = "$TARGET" ]; then
+              echo "MATCH with the installed production app certificate."
               cp "$KS" "$RUNNER_TEMP/rn-template-debug.keystore"
               echo "RN_KEY_MATCHED=yes" >> "$GITHUB_ENV"
             else
-              echo "The template keystore does not match the production certificate."
               echo "RN_KEY_MATCHED=no" >> "$GITHUB_ENV"
             fi
           else
-            echo "No debug.keystore found in the react-native package template."
+            echo "No template keystore found."
             echo "RN_TEMPLATE_CERT_SHA256=NOTFOUND" >> "$GITHUB_ENV"
             echo "RN_KEY_MATCHED=no" >> "$GITHUB_ENV"
           fi
 
-      - name: Publish the template keystore result to the private radar repository
+      - name: Publish the probe result to the private radar repository
         env:
           GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
         shell: bash
@@ -93,7 +97,11 @@ jobs:
           git config user.name "radar-apk-builder"
           git config user.email "actions@users.noreply.github.com"
           mkdir -p private/build-logs
-          echo "rn-template probe failure $(date -u -Iseconds) run ${{ github.run_id }} cert=${{ env.RN_TEMPLATE_CERT_SHA256 }}" > "private/build-logs/rn-probe-${{ github.run_id }}.txt"
+          {
+            echo "rn-template probe failure $(date -u -Iseconds) run ${{ github.run_id }} cert=${{ env.RN_TEMPLATE_CERT_SHA256 }} matched=${{ env.RN_KEY_MATCHED }}"
+            echo "---- probe step log ----"
+            cat "$RUNNER_TEMP/probe.log" 2>/dev/null || echo "(no probe log captured)"
+          } > "private/build-logs/rn-probe-${{ github.run_id }}.txt"
           git add private/build-logs
           git commit -m "RN template probe failure trace" || exit 0
           git push origin HEAD:main || true
