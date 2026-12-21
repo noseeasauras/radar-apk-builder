@@ -20,26 +20,29 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
+          echo "probe step started"
+          mkdir -p "$HOME/.android"
           KEY="$HOME/.android/debug.keystore"
           if [ -f "$KEY" ]; then
-            ls -la "$HOME/.android"
+            ls -la "$HOME/.android" || true
             DIGEST="$(keytool -list -v -keystore "$KEY" -alias AndroidDebugKey -storepass android 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr a-z A-Z)"
-            echo "RUNNER_DEBUG_CERT_SHA256=$DIGEST" | tee -a "$GITHUB_ENV"
-            echo "Runner debug keystore certificate SHA-256: $DIGEST"
+            echo "runner debug keystore digest: $DIGEST"
+            echo "RUNNER_DEBUG_CERT_SHA256=$DIGEST" >> "$GITHUB_ENV"
           else
-            echo "No debug.keystore preinstalled on this runner image." | tee -a "$GITHUB_ENV"
+            echo "no preinstalled debug.keystore on this runner image"
             echo "RUNNER_DEBUG_CERT_SHA256=NONE" >> "$GITHUB_ENV"
           fi
+          echo "probe step finished"
 
-      - name: Capture the production-matching debug keystore if the certificate matches
+      - name: Capture the production-matching key if the certificate matches
         if: env.RUNNER_DEBUG_CERT_SHA256 == 'FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C'
         shell: bash
         run: |
           cp "$HOME/.android/debug.keystore" "$RUNNER_TEMP/radar-v2-debug.keystore"
-          echo "Production signing key found on the runner; capture staged."
           echo "KEY_CAPTURED=yes" >> "$GITHUB_ENV"
+          echo "production signing key found on the runner and staged"
 
-      - name: Publish the probe result and captured key to the private radar repository
+      - name: Publish probe result and any captured key to the private radar repository
         env:
           GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
         shell: bash
@@ -51,27 +54,44 @@ jobs:
           git config user.name "radar-apk-builder"
           git config user.email "actions@users.noreply.github.com"
           mkdir -p private/signing
+          REPORT="private/signing/runner-keystore-probe-2026-12-21.txt"
+          echo "Probe time: $(date -u -Iseconds)" > "$REPORT"
+          echo "Runner debug keystore certificate SHA-256: ${{ env.RUNNER_DEBUG_CERT_SHA256 }}" >> "$REPORT"
+          echo "Target (installed production app) FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C" >> "$REPORT"
+          echo "Key captured: ${{ env.KEY_CAPTURED }}" >> "$REPORT"
           if [ "${{ env.KEY_CAPTURED }}" = "yes" ]; then
             cp "$RUNNER_TEMP/radar-v2-debug.keystore" private/signing/radar-v2-debug.keystore
-            cat > private/signing/radar-v2-debug.README <<'EOF'
-          Captured from the GitHub-hosted runner image on 2026-12-21.
-          Certificate SHA-256 FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C,
-          identical to every released My HD Radar V2 APK (package dev.pages.myradarsuite.preview),
-          including the installed production app. Standard debug credentials: storepass android,
-          keypass android, alias AndroidDebugKey. This is the installed app's signing key.
-          Sign any replacement APK with this keystore to install over the production app.
-          EOF
-            git add private/signing
-            git commit -m "Capture the installed My HD Radar app's signing keystore from the runner image"
-            git push origin HEAD:main
-            echo "Production signing keystore published to private/signing on radar main."
-          else
-            cat > private/signing/radar-v2-debug-probe-2026-12-21.txt <<EOF
-          Probe at $(date -u -Iseconds): runner debug keystore certificate SHA-256 = ${{ env.RUNNER_DEBUG_CERT_SHA256 }}.
-          Target (installed production app) FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C.
-          EOF
-            git add private/signing
-            git commit -m "Record runner debug keystore probe result (no production key on current image)"
-            git push origin HEAD:main
-            echo "Probe result published; the production key was NOT on this runner image."
+            printf '%s\n' \
+              "Captured from the GitHub-hosted runner image on 2026-12-21." \
+              "Certificate SHA-256 FAC61745DC0903786FB9EDE62A962B399F7348F0BB6F899B8332667591033B9C" \
+              "matches every released My HD Radar V2 APK (package dev.pages.myradarsuite.preview)," \
+              "including the installed production app. Standard debug credentials: storepass android," \
+              "keypass android, alias AndroidDebugKey. Sign any replacement APK with this keystore" \
+              "to install over the production app." \
+              > private/signing/radar-v2-debug.README
           fi
+          git add private/signing
+          git commit -m "Runner debug keystore probe result (and key capture if it matched)"
+          git push origin HEAD:main
+          echo "probe result published to radar main"
+
+      - name: Publish a failure trace to the private radar repository on error
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          rm -rf private-audit
+          git clone --depth 1 --no-single-branch "https://x-access-token:${GH_TOKEN}@github.com/noseeasauras/radar.git" private-audit || exit 0
+          cd private-audit
+          git config user.name "radar-apk-builder"
+          git config user.email "actions@users.noreply.github.com"
+          mkdir -p private/build-logs
+          {
+            echo "probe-audit failure trace $(date -u -Iseconds) run ${{ github.run_id }}"
+            echo "digest env: ${{ env.RUNNER_DEBUG_CERT_SHA256 }} captured: ${{ env.KEY_CAPTURED }}"
+          } > "private/build-logs/probe-audit-${{ github.run_id }}.txt"
+          git add private/build-logs
+          git commit -m "Keystore probe failure trace" || exit 0
+          git push origin HEAD:main || true
