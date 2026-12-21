@@ -3,3 +3,5 @@ Build the official My HD Radar Capacitor APK from the capacitor-production branc
 Retry after push-safe source_ref context fix.
 
 Retry after YAML heredoc indentation fix.
+
+Retry after resolving the production branch lockfile commit race. Verify current capacitor-production source, production runtime/channel, package ID, version, and established signing certificate before publishing.
