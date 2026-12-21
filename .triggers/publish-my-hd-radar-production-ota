@@ -9,3 +9,4 @@ Production OTA duplicate-download fix: reuse an already-downloaded bundle via Li
 Retry production OTA after the family-site /radar page passed its build and live checks at exact source SHA c01d3d4d70bcdcd711d37ecef1c52e04995fd4a0. Duplicate downloaded bundle handling and stable build-source fingerprint timestamps are included.
 
 2026-12-21: publish production OTA after in-app version label fix; source 80fbe53b492634e2f088c754528478ea65d3fff4, family-site build synced at 2026-12-21T21:28:13Z.
+2026-12-21T21:56Z: retry production OTA publish; same source 80fbe53b492634e2f088c754528478ea65d3fff4, family-site sync confirmed in repo at 21:28:13Z. Prior run left the live manifest unchanged (still 17:41Z bundle).
