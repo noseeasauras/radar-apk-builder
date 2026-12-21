@@ -23,3 +23,5 @@ Final Radar source commit a67592b6916da2b0c6fd383909ce8d02324a8ff0; OTA update 8
 
 2026-12-21: rebuild only My HD Radar family-site page from the current capacitor-production source for synchronized Production OTA.
 2026-12-21: rebuild Radar family-site page after Production hamburger navigation fix (40ce6c5bac21af5f8770932ef5e8f831e39fb400).
+
+2026-12-21: retry only the My HD Radar Production family-site build after its prior deployment test also exercised unrelated apps with external service failures. JDX-SITE-SYNC: radar-only
