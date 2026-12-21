@@ -1,3 +1,5 @@
 Publish the My HD Radar production Capacitor OTA bundle from the capacitor-production branch. Verify appId, runtime, production channel, Worker URL, bundle size, and SHA-256 before completing.
 
 Retry with direct Cloudflare KV API upload; preserve bundle-first, manifest-last ordering.
+
+Publication request: verified family-site sync at 2026-12-21T09:41Z; source commit 40ce6c5bac21af5f8770932ef5e8f831e39fb400.
