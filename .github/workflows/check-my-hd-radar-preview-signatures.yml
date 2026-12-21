@@ -1,0 +1,44 @@
+name: Verify My HD Radar Capacitor preview signing identity
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/check-my-hd-radar-preview-signatures.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download installed-preview candidate APKs
+        env:
+          GH_TOKEN: ${{ secrets.RADAR_REPO_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tag in my-hd-radar-capacitor-preview-16-1 my-hd-radar-capacitor-preview-18-1 my-hd-radar-capacitor-preview-19-1; do
+            mkdir -p "$RUNNER_TEMP/$tag"
+            gh release download "$tag" --repo noseeasauras/radar --pattern "My-HD-Radar-Capacitor-Preview.apk" --dir "$RUNNER_TEMP/$tag"
+          done
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          for tag in my-hd-radar-capacitor-preview-16-1 my-hd-radar-capacitor-preview-18-1 my-hd-radar-capacitor-preview-19-1; do
+            APK="$RUNNER_TEMP/$tag/My-HD-Radar-Capacitor-Preview.apk"
+            CERT=$("$BT/apksigner" verify --print-certs "$APK" | awk -F': ' '/certificate SHA-256 digest:/{print $NF; exit}' | tr -d ': ' | tr a-z A-Z)
+            [ -n "$CERT" ] || { echo "Could not read signing certificate for $tag"; exit 1; }
+            echo "$tag certificate SHA-256: $CERT"
+            echo "$tag=$CERT" >> "$RUNNER_TEMP/preview-certs.txt"
+          done
+          C16="$(grep '^my-hd-radar-capacitor-preview-16-1=' "$RUNNER_TEMP/preview-certs.txt" | cut -d= -f2)"
+          C19="$(grep '^my-hd-radar-capacitor-preview-19-1=' "$RUNNER_TEMP/preview-certs.txt" | cut -d= -f2)"
+          if [ "$C16" = "$C19" ]; then
+            echo "SIGNATURE_COMPATIBLE=true"
+            echo "Preview 19-1 can update preview 16-1 in place."
+          else
+            echo "SIGNATURE_COMPATIBLE=false"
+            echo "Preview 19-1 has a different debug signing identity from preview 16-1."
+          fi
