@@ -1,4 +1,4 @@
-name: Audit My HD Radar preview signing identities
+successfully downloaded text file (SHA: 77b26c663c81edc58b8c3b13e98a5664a2c3a843)name: Audit My HD Radar preview signing identities
 
 on:
   push:
@@ -16,22 +16,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Probe template debug keystores
+      - name: Inspect the signing certificate of the installed production APK
+        env:
+          GH_TOKEN: ${ secrets.RADAR_REPO_TOKEN}
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
-          echo "MARKER start"
           {
-            echo "== keystore probe $(date -u -Iseconds) =="
-            echo "$HOME=$HOME"
-            ls -la "$HOME/.android" 2>/dev/null || echo "(no $HOME/.android)"
-            for TARBALL in "https://registry.npmjs.org/@expo/cli/-/cli-58.1.25.tgz" "https://registry.npmjs.org/react-native/-/react-native-0.88.1.tgz"; do
-              echo "---- $TARBALL"
-              curl -fsSL -o pkg.tgz "$TARBALL" 2>&1 || { echo "curl failed"; continue; }
-              tar -tzf pkg.tgz 2>/dev/null | grep -i "keystore" || echo "(no keystore members)"
-            done
-            echo "---- find any debug.keystore on the runner"
-            find / -name "debug.keystore" -not -path "*/proc/*" 2>/dev/null | head -5 || true
+            echo "== production APK certificate inspection $(date -u -Iseconds) =="
+            gh release download my-hd-radar-startup-preview-2-1 --repo noseeeasauras/radar --pattern "My-HD-Radar-Startup-Preview.apk" --dir .
+            BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+            "$BT/apksigner" verify --print-certs My-HD-Radar-Startup-Preview.apk
             echo "MARKER done"
           } > probe-output.txt 2>&1
           cat probe-output.txt
@@ -48,7 +43,7 @@ jobs:
           git config user.name "radar-apk-builder"
           git config user.email "actions@users.noreply.github.com"
           mkdir -p private/signing
-          cp "$RUNNER_TEMP/probe-output.txt" private/signing/keystore-sources-probe-2026-12-21.txt
+          cp "$RUNNER_TEMP/probe-output.txt" private/signing/production-cert-inspection-2026-12-21.txt
           git add private/signing
-          git commit -m "Keystore sources probe: template tarballs and runner filesystem"
+          git commit -m "Production APK signing certificate inspection"
           git push origin HEAD:main
