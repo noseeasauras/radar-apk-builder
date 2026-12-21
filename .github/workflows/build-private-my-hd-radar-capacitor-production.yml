@@ -28,14 +28,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      SOURCE_REF: ${{ inputs.source_ref || 'capacitor-production' }}
+      SOURCE_REF: ${{ github.event.inputs.source_ref || 'capacitor-production' }}
       APP_DIR: private-source/native-v2
     steps:
       - name: Check out private My HD Radar source
         uses: actions/checkout@v4
         with:
           repository: noseeasauras/radar
-          ref: ${{ inputs.source_ref || 'capacitor-production' }}
+          ref: ${{ github.event.inputs.source_ref || 'capacitor-production' }}
           token: ${{ secrets.RADAR_REPO_TOKEN }}
           path: private-source
           persist-credentials: false
