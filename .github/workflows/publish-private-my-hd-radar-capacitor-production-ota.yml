@@ -96,7 +96,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         shell: bash
         run: |
-          read_key() { grep -m1 "^$1=" "$GITHUB_WORKSPACE/keys/private/cloudflare-deploy.env" | cut -d= -f2- | tr -d "\\"'\\r"; }
+          read_key() { grep -m1 "^$1=" "$GITHUB_WORKSPACE/keys/private/cloudflare-deploy.env" | cut -d= -f2- | tr -d "\"'\r"; }
           export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
           export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
           [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "OTA publish stopped: Cloudflare deploy token not found in the private key store."; exit 1; }
