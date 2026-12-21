@@ -35,3 +35,5 @@ Final Radar source commit a67592b6916da2b0c6fd383909ce8d02324a8ff0; OTA update 8
 2026-12-21: radar-only rebuild after matching the in-app version label to production APK 2.1.2; production source 80fbe53b492634e2f088c754528478ea65d3fff4. JDX-SITE-SYNC: radar-only
 
 2026-12-21: radar-only rebuild for complete web overscroll elimination and dark page background; production source 92355d4a1ea3e9fe0628c03bec7c23018b950652. JDX-SITE-SYNC: radar-only
+
+2026-12-21: radar-only rebuild for the 2.1.3 dark WebView shell release (runtime capacitor-production-2); production source 17f2a917bbe8f491d269a3e4945a33b58ee2ef8a. JDX-SITE-SYNC: radar-only
