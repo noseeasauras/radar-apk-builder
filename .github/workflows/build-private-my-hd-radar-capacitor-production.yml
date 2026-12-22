@@ -93,6 +93,7 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         shell: bash
         run: |
+          export EXPO_PUBLIC_SOURCE_SHA="$(git -C "$GITHUB_WORKSPACE/private-source" rev-parse HEAD)"
           if ! npm run build:web > "$RUNNER_TEMP/web-build.log" 2>&1; then
             echo "Build stopped: shared web export failed."; exit 1; fi
           test -f dist-web/index.html

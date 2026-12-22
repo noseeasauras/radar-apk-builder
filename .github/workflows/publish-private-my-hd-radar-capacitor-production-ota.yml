@@ -83,12 +83,11 @@ jobs:
           path: family-site
           persist-credentials: false
 
-      - name: Use the exact production website build
+      - name: Confirm the website has this same source
         shell: bash
         run: |
           node <<'NODE'
           const fs = require("node:fs");
-          const path = require("node:path");
           const { execFileSync } = require("node:child_process");
           const apps = JSON.parse(fs.readFileSync("family-site/site/tools/apps.json", "utf8"));
           const state = JSON.parse(fs.readFileSync("family-site/site/state/sync.json", "utf8"));
@@ -96,18 +95,20 @@ jobs:
           const siteSha = state.apps?.radar?.sha;
           const sourceSha = execFileSync("git", ["-C", "private-source", "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
           if (!siteSha || siteSha !== sourceSha) throw new Error("Family-site build does not match the current production source. Rebuild the radar page before publishing OTA.");
-          const from = path.resolve("family-site/site/public/radar");
-          const to = path.resolve("private-source/native-v2/dist-web");
-          if (!fs.existsSync(path.join(from, "index.html")) || !fs.existsSync(path.join(from, "maplibre-gl-worker.mjs"))) {
-            throw new Error("Production family-site radar build is incomplete.");
-          }
-          fs.rmSync(to, { recursive: true, force: true });
-          fs.mkdirSync(to, { recursive: true });
-          fs.cpSync(from, to, { recursive: true });
-          console.log("Copied the exact production family-site build from source commit", siteSha);
+          console.log("Website and app source match:", siteSha);
           NODE
-          test -f private-source/native-v2/dist-web/index.html
-          test -f private-source/native-v2/dist-web/maplibre-gl-worker.mjs
+
+      # The website build is addressed under /radar/, so the app needs its own build of the same commit.
+      - name: Build the app bundle from the same source
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          export EXPO_PUBLIC_SOURCE_SHA="$(git -C "$GITHUB_WORKSPACE/private-source" rev-parse HEAD)"
+          echo "EXPO_PUBLIC_SOURCE_SHA=$EXPO_PUBLIC_SOURCE_SHA" >> "$GITHUB_ENV"
+          if ! npm run build:web > "$RUNNER_TEMP/web-build.log" 2>&1; then
+            echo "OTA publish stopped: app web export failed."; exit 1; fi
+          test -f dist-web/index.html
+          test -f dist-web/maplibre-gl-worker.mjs
 
       - name: Check the existing OTA Worker
         shell: bash
