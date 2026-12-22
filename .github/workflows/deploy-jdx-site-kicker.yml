@@ -1,0 +1,49 @@
+name: Deploy the JDX site kicker
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/deploy-jdx-site-kicker.yml"
+      - ".triggers/deploy-jdx-site-kicker"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: jdx-site
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: main
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: keys
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test
+        working-directory: src/site-kicker
+        run: node --test test.mjs > "$RUNNER_TEMP/test.log" 2>&1 || { echo "Stopped - tests failed."; exit 1; }
+      - name: Deploy
+        working-directory: src/site-kicker
+        shell: bash
+        run: |
+          read_key() { grep -m1 "^$1=" ../../keys/private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Stopped - deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"; echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          npx --yes wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1 || { echo "Stopped - Cloudflare deploy failed."; tail -n 6 "$RUNNER_TEMP/deploy.log" | cut -c1-200; exit 1; }
+          echo "Deployed jdx-site-kicker."
