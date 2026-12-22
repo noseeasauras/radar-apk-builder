@@ -30,7 +30,7 @@ jobs:
       APP_DIR: private-source/native-v2
       OTA_BASE: https://my-hd-radar-capacitor-updates.noseeasauras.workers.dev
       APP_ID: us.jdxlabs.myhdradar.capacitorota
-      RUNTIME: capacitor-production-2
+      RUNTIME: capacitor-production-3
       CHANNEL: production
       KV_NAMESPACE_ID: 64bcf49a429f46bba00095513d7104cd
     steps:
@@ -70,7 +70,7 @@ jobs:
             cat "$RUNNER_TEMP/tests.log"
             echo "OTA publish stopped: unit tests failed."; exit 1; fi
           node scripts/capacitor-preflight.mjs
-          grep -q "CAPACITOR_RUNTIME_VERSION: capacitor-production-2" capacitor.config.ts
+          grep -q "CAPACITOR_RUNTIME_VERSION: capacitor-production-3" capacitor.config.ts
           grep -q 'CAPACITOR_CHANNEL = "production"' src/services/updates.web.ts
           echo "Production runtime, channel, typecheck, and tests verified."
 

@@ -84,7 +84,7 @@ jobs:
             cat "$RUNNER_TEMP/tests.log"
             echo "Build stopped: unit tests failed."; exit 1; fi
           echo "TypeScript and unit tests passed."
-          grep -q "CAPACITOR_RUNTIME_VERSION: capacitor-production-2" capacitor.config.ts
+          grep -q "CAPACITOR_RUNTIME_VERSION: capacitor-production-3" capacitor.config.ts
           grep -q 'CAPACITOR_CHANNEL = "production"' src/services/updates.web.ts
           grep -q 'appName: "My HD Radar"' capacitor.config.ts
           echo "Production app label and OTA runtime/channel verified."
@@ -120,10 +120,10 @@ jobs:
           const file = "android/app/build.gradle";
           const source = fs.readFileSync(file, "utf8");
           if (!/versionCode\s+\d+/.test(source) || !/versionName\s+"[^"]+"/.test(source)) throw new Error("Generated Android version fields were not found.");
-          const next = source.replace(/versionCode\s+\d+/, "versionCode 7").replace(/versionName\s+"[^"]+"/, 'versionName "2.1.4"');
+          const next = source.replace(/versionCode\s+\d+/, "versionCode 8").replace(/versionName\s+"[^"]+"/, 'versionName "2.1.5"');
           fs.writeFileSync(file, next);
           NODE
-          echo "Production Android version set to 2.1.4 (versionCode 7)."
+          echo "Production Android version set to 2.1.5 (versionCode 8)."
 
       - name: Build installable ARM64 production APK
         working-directory: ${{ env.APP_DIR }}/android
@@ -145,7 +145,7 @@ jobs:
           unzip -l "$APK" | grep -q 'assets/public/maplibre-gl-worker.mjs' || { echo "Build stopped: MapLibre worker missing."; exit 1; }
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           BADGING="$("$BT/aapt" dump badging "$APK" 2>/dev/null)"
-          echo "$BADGING" | grep -q "package: name='us.jdxlabs.myhdradar.capacitorota' versionCode='7' versionName='2.1.4'" || { echo "Build stopped: package ID or Android version is wrong."; exit 1; }
+          echo "$BADGING" | grep -q "package: name='us.jdxlabs.myhdradar.capacitorota' versionCode='8' versionName='2.1.5'" || { echo "Build stopped: package ID or Android version is wrong."; exit 1; }
           echo "$BADGING" | grep -q "application-label:'My HD Radar'" || { echo "Build stopped: launcher label is not My HD Radar."; exit 1; }
           "$BT/apksigner" verify "$APK" > /dev/null 2>&1 || { echo "Build stopped: APK signature verification failed."; exit 1; }
           KEY="$HOME/.android/debug.keystore"
@@ -158,9 +158,9 @@ jobs:
           cat > "$RUNNER_TEMP/BUILD.txt" <<EOF
           App: My HD Radar
           Package: us.jdxlabs.myhdradar.capacitorota
-          Version name: 2.1.4
-          Version code: 7
-          Capacitor runtime: capacitor-production-2
+          Version name: 2.1.5
+          Version code: 8
+          Capacitor runtime: capacitor-production-3
           OTA channel: production
           Source ref: ${SOURCE_REF}
           Source commit: $(git -C "$GITHUB_WORKSPACE/private-source" rev-parse HEAD)
@@ -198,5 +198,5 @@ jobs:
           gh release create "$TAG" "$RUNNER_TEMP/My-HD-Radar.apk#My HD Radar production APK"  "$RUNNER_TEMP/My-HD-Radar.apk.sha256#APK SHA-256" "$RUNNER_TEMP/BUILD.txt#Build information" \
             --repo noseeasauras/radar \
             --title "My HD Radar — Production APK" \
-            --notes "Built from private source ref: ${SOURCE_REF}. Package: us.jdxlabs.myhdradar.capacitorota. This is the official My HD Radar Capacitor APK. It preserves the accepted preview's Android package ID and signing certificate so it can update that installation in place. Launcher label: My HD Radar. Version code: 7; version name: 2.1.4. Capacitor runtime: capacitor-production-2; OTA channel: production. The APK bundles the same native-v2 web export used by the password-protected family website. The previous Expo/MapLibre app has a different package ID and is left untouched."
+            --notes "Built from private source ref: ${SOURCE_REF}. Package: us.jdxlabs.myhdradar.capacitorota. This is the official My HD Radar Capacitor APK. It preserves the accepted preview's Android package ID and signing certificate so it can update that installation in place. Launcher label: My HD Radar. Version code: 8; version name: 2.1.5. Capacitor runtime: capacitor-production-3; OTA channel: production. The APK bundles the same native-v2 web export used by the password-protected family website. The previous Expo/MapLibre app has a different package ID and is left untouched."
             echo "Production APK published to a private release in the private radar repository."
