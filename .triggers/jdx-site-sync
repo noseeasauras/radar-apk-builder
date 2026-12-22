@@ -41,3 +41,4 @@ Final Radar source commit a67592b6916da2b0c6fd383909ce8d02324a8ff0; OTA update 8
 2026-12-22: radar-only rebuild for the Lincoln Financial Home view center; production source 028268195bd6dbe71ee4e642f7851f8009266b39. JDX-SITE-SYNC: radar-only
 2026-12-22T16:05Z: rebuild radar page for the OTA fix
 2026-12-22T19:30Z: rebuild radar page for 2.1.4 lowest scan (f183d53)
+2026-12-22: rebuild pages after the website update-check fix
