@@ -20,6 +20,17 @@ on:
     paths:
       - ".github/workflows/deploy-jdx-playground.yml"
       - ".triggers/jdx-site-sync"
+  # Kick the site as soon as an app publishes from this repo, instead of waiting for GitHub's slow timer.
+  workflow_run:
+    workflows:
+      - "Publish private My HD Radar Capacitor production OTA"
+      - "Build private My HD Radar Capacitor production APK"
+      - "Publish private Harley's PWS over-the-air update"
+      - "Build private Harley's PWS native APK"
+      - "Build private Accurate Weather native APK"
+      - "Build private GameDay Sports native APK"
+      - "Build private My Sports Scores native APK"
+    types: [completed]
   schedule:
     - cron: "7,22,37,52 * * * *"
 
@@ -32,6 +43,7 @@ concurrency:
 
 jobs:
   sync:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
