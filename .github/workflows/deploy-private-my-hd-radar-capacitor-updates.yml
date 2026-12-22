@@ -1,0 +1,58 @@
+name: Deploy My HD Radar update server
+
+# Deploys the "my-hd-radar-capacitor-updates" Worker from the private radar repo's production branch.
+# Public repo: command output stays on the temporary runner.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".triggers/deploy-my-hd-radar-update-server"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-my-hd-radar-update-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/radar
+          ref: capacitor-production
+          token: ${{ secrets.RADAR_REPO_TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/chat-smartly
+          ref: main
+          token: ${{ secrets.CHATSMARTLY_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: keys
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Deploy and check
+        shell: bash
+        run: |
+          read_key() { grep -m1 "^$1=" keys/private/cloudflare-deploy.env | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "Stopped: deploy key not found."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          (cd source/native-v2/capacitor-updates-worker && npx -y wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1) || { echo "Stopped: Cloudflare deploy failed."; exit 1; }
+          sleep 10
+          BASE="https://my-hd-radar-capacitor-updates.noseeasauras.workers.dev"
+          curl -fsS "$BASE/api/health" | grep -q '"ok":true' || { echo "Stopped: server did not answer."; exit 1; }
+          curl -fsS "$BASE/api/latest?appId=us.jdxlabs.myhdradar.capacitorota&runtime=capacitor-production-2&channel=production" | grep -q '"bundleId"' || { echo "Stopped: production update is not being served."; exit 1; }
+          echo "Update server deployed from capacitor-production and serving the production update."
