@@ -16,3 +16,5 @@ Retry production OTA after the family-site /radar page passed its build and live
 2026-12-22T16:07Z: publish OTA built for the app root; source 25d7d83.
 2026-12-22: publish 2.1.4 lowest scan (f183d53)
 2026-12-22: publish 2.1.5 (runtime capacitor-production-3)
+
+2026-12-22: publish plain-language discussions, Dark Charcoal map, Carolina HD and HD radar tables (27af4b0)
