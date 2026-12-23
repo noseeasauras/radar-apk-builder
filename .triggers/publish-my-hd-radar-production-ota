@@ -33,3 +33,4 @@ d47d64c2b4f96cc05f8279e90a10a82f6a6a699c discussion and radar fallback fixes
 89a41ea23fd1dda6e16ca1182e21d62e4ec73fcc Medium Gray map and Number 4 table
 8dfda4d82bceed6be86acd7a360a319e70ce4371 three map choices with White
 b8e17414d092dc3fdd20abff5371cc1df3e3804c stopped radar shows newest frame
+e54f30bb941d49a051543a7d634b8ca475b59aad repaint on map or color change
