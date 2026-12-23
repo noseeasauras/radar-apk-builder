@@ -166,6 +166,8 @@ jobs:
           [ "$(curl -s -o /dev/null -w '%{http_code}' -A 'Googlebot/2.1' "$BASE/login")" = "403" ] || { echo "Stopped: search bots are not blocked."; exit 1; }
           [ "$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" -H 'Accept: text/html' "$BASE/")" = "302" ] || { echo "Stopped: the home page is not behind the sign-in."; exit 1; }
           [ "$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" -H 'Accept: */*' "$BASE/scores/index.html")" = "401" ] || { echo "Stopped: an app file is reachable without signing in."; exit 1; }
+          curl -fsS -A "$UA" -H 'Origin: https://localhost' -D - -o /dev/null "$BASE/api/app/captcha" | grep -qi "access-control-allow-origin: https://localhost" || { echo "Stopped: the phone app sign-in is not answering."; exit 1; }
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -A "$UA" -H 'Origin: https://localhost' "$BASE/api/app/prefs/radar")" = "401" ] || { echo "Stopped: app settings are reachable without signing in."; exit 1; }
           echo "Live site answers: sign-in page up, robots blocked, pages locked."
 
       - name: Save what was built
