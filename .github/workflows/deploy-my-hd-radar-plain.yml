@@ -58,4 +58,3 @@ jobs:
             done
           done
           echo "LIVE tried $total"
-          echo "PAGE start"; curl -sSL -m 60 https://www.spc.noaa.gov/products/md/md2569.html | sed -n '/<pre/,/<\/pre>/p' | sed 's/^/PAGE /' | head -50
