@@ -36,3 +36,4 @@ b8e17414d092dc3fdd20abff5371cc1df3e3804c stopped radar shows newest frame
 e54f30bb941d49a051543a7d634b8ca475b59aad repaint on map or color change
 d8c2327d87eed4b6fe076d928661be0795febbaa Number 2 mock-up C and phone app sign-in
 00d96212735911f2c58f6387fc704f8a3aa80db0 website settings saving hardened (phone behavior unchanged)
+7dc20436536294d7dcd0a038ff7741a1de8fd4fe website settings saving, prerender guard (phone behavior unchanged)
