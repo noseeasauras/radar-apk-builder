@@ -1,10 +1,10 @@
-name: Build private Next Weather native APK
+name: Build private US Blend native APK
 
 # Dec 25 2026 (Jonathan): Next Weather is a copy of Accurate Weather with different forecast providers. It lives on the
-# next-weather branch of the PRIVATE noseeasauras/blendedforecast repo. Same recipe as the Accurate Weather builder:
+# us-blend branch of the PRIVATE noseeasauras/blendedforecast repo. Same recipe as the Accurate Weather builder:
 # command output stays on the temporary runner and this public log shows step results only.
 # This run also checks the forecast feeds live and publishes the app's own update Worker (nextweather-updates).
-# Run from the Actions tab, or push a change to nextweather-trigger.md.
+# Run from the Actions tab, or push a change to us-blend-trigger.md.
 
 on:
   workflow_dispatch:
@@ -12,11 +12,11 @@ on:
       source_ref:
         description: Private blendedforecast branch or commit
         required: true
-        default: next-weather
+        default: us-blend
         type: string
   push:
     branches: [main]
-    paths: ['nextweather-trigger.md']
+    paths: ['us-blend-trigger.md']
 
 permissions:
   contents: read
@@ -37,7 +37,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: noseeasauras/blendedforecast
-          ref: ${{ inputs.source_ref || 'next-weather' }}
+          ref: ${{ inputs.source_ref || 'us-blend' }}
           token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
           path: private-source
           persist-credentials: false
@@ -156,7 +156,7 @@ jobs:
         shell: bash
         env:
           TOKEN: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
-          REF: ${{ inputs.source_ref || 'next-weather' }}
+          REF: ${{ inputs.source_ref || 'us-blend' }}
         run: |
           R="https://x-access-token:${TOKEN}@github.com/noseeasauras/blendedforecast.git"
           cd private-source
