@@ -45,7 +45,7 @@ jobs:
               const hit = [["Day", d.day], ["Night", d.night]].filter(([, h]) => h && /snow|flurr|sleet|freez|wintry/i.test(h.text));
               console.log(`card ${i + 1} ${d.isoDate}` + hit.map(([n, h]) => ` | ${n}: ${h.text.split(". ").filter((s) => /snow|flurr|sleet|freez|wintry/i.test(s)).join(". ")}`).join(""));
             });
-            console.log("snow box:", JSON.stringify(S.snowRanges(days)), "second box:", JSON.stringify(S.iceRanges(days)));
+            console.log("snow box:", S.snowBox(days).line || "(hidden)", "| second box:", S.iceBox(days).line || "(hidden)");
           };
           (async () => {
             const n = await N.loadAtmos({ name: "Greensboro", lat: 36.0726, lon: -79.792 }, { api: "https://accurateweather.noseeasauras.workers.dev" });
