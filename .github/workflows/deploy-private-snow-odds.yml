@@ -1,0 +1,46 @@
+name: Deploy the Accurate Weather snow odds Worker
+# Code: private noseeasauras/blendedforecast, main, snow-odds-worker/. Command output stays on the runner.
+# The last step looks up two public city points and prints the odds (public NOAA data).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-private-snow-odds.yml', 'snow-odds-trigger.md']
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: main
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test and deploy
+        shell: bash
+        run: |
+          cd src
+          node snow-odds-worker/test.mjs || exit 1
+          K=private/CLOUDFLARE-KEYS.md
+          TOKEN=$(awk -F'`' '/^[[:space:]]*-[[:space:]]*Token:/ {print $2; exit}' "$K")
+          ACCT=$(awk -F'`' '/^[[:space:]]*-[[:space:]]*Account ID:/ {print $2; exit}' "$K")
+          [ "${#TOKEN}" -ge 32 ] && [ "${#ACCT}" -eq 32 ] || { echo "Stopped: Cloudflare key file not readable."; exit 1; }
+          echo "::add-mask::$TOKEN"; echo "::add-mask::$ACCT"
+          cd snow-odds-worker
+          CLOUDFLARE_API_TOKEN="$TOKEN" CLOUDFLARE_ACCOUNT_ID="$ACCT" npx -y wrangler@4 deploy > "$RUNNER_TEMP/w.log" 2>&1 || { echo "Stopped: Cloudflare deploy failed."; exit 1; }
+          echo "Worker deployed."
+      - name: Look up two cities
+        shell: bash
+        run: |
+          U=https://accurateweather-snow-odds.noseeasauras.workers.dev
+          sleep 20
+          for p in "Denver lat=39.74&lon=-104.99" "Marquette lat=46.54&lon=-87.40" "Buffalo lat=42.89&lon=-78.88"; do
+            echo "${p%% *}: $(curl -sS -w ' http %{http_code} in %{time_total}s' "$U/?${p#* }")"
+          done
