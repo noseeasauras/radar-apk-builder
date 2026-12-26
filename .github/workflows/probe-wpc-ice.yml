@@ -13,7 +13,11 @@ jobs:
       - shell: bash
         run: |
           set +e
-          B=https://www.wpc.ncep.noaa.gov/pwpf/latest_kml
-          echo "-- listing:"; curl -sS -A "Mozilla/5.0" "$B/" | grep -oiE 'prb_24h[a-z]*(ice|zr|frz)[a-z0-9_]*\.kmz' | sort -u | head -80
-          for a in 01 10 25 50; do for n in prb_24hicez prb_24hice prb_24hfrzr prb_24hzr; do
-            c=$(curl -sS -A "Mozilla/5.0" -o f.kmz -w "%{http_code}" "$B/${n}_ge${a}_f024_cntr_latest.kmz"); [ "$c" = 200 ] && { echo "OK ${n}_ge${a}"; unzip -p f.kmz '*.kml' | grep -oE "<name>[^<]*</name>|<snippet>[^<]*" | sort | uniq -c | head -20; }; done; done; true
+          W=https://www.wpc.ncep.noaa.gov
+          for u in "pwpf/wwd_accum_probs.php?fpd=24&ptype=icez&ftype=probabilities&amt=25&day=1" "pwpf/about_pwpf_kml.shtml" "pwpf/latest_kml/" "kml/kmlproducts.php"; do
+            curl -sS -A "Mozilla/5.0" -o p.html -w "PAGE $u %{http_code} %{size_download}\n" "$W/$u"
+            grep -oiE "[a-z0-9_./:-]*(kmz|kml)[a-z0-9_./?=&-]*" p.html | grep -iE "ice|zr|frz|latest" | sort -u | head -25
+          done
+          for n in prb_24hicez_ge01_f024_latest prb_24hicez_ge.01_f024_cntr_latest prb_24hicez_ge025_f024_cntr_latest prb_24hzr_ge25_f024_latest prb_24hicez_ge25_f024_cntr_latest; do
+            curl -sS -A "Mozilla/5.0" -o /dev/null -w "TRY $n %{http_code}\n" "$W/pwpf/latest_kml/$n.kmz"; done
+          true
