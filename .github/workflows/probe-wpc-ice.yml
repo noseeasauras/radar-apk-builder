@@ -12,6 +12,7 @@ jobs:
     steps:
       - shell: bash
         run: |
+          set +e
           B=https://www.wpc.ncep.noaa.gov/pwpf/latest_kml
           echo "-- listing:"; curl -sS -A "Mozilla/5.0" "$B/" | grep -oiE 'prb_24h[a-z]*(ice|zr|frz)[a-z0-9_]*\.kmz' | sort -u | head -80
           for a in 01 10 25 50; do for n in prb_24hicez prb_24hice prb_24hfrzr prb_24hzr; do
