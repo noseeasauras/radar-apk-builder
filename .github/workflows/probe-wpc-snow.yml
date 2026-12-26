@@ -1,0 +1,27 @@
+name: Probe WPC snow odds files
+# Reads public NOAA files only. No secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/probe-wpc-snow.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: |
+          B=https://www.wpc.ncep.noaa.gov/pwpf/latest_kml
+          for f in prb_24hsnow_ge01_f024 prb_24hsnow_ge04_f048 prb_24hsnow_ge12_f072; do
+            echo "== $f"
+            curl -sS -A "Mozilla/5.0 (snow-odds)" -D h.txt -o f.kmz "$B/${f}_cntr_latest.kmz" -w "%{http_code} %{size_download}\n" || true
+            grep -iE "^(last-modified|access-control|content-type)" h.txt || true
+            unzip -l f.kmz || head -c 300 f.kmz
+            unzip -p f.kmz '*.kml' > f.kml || true
+            wc -c f.kml; head -c 2500 f.kml; echo
+            echo "-- names:"; grep -o "<name>[^<]*</name>" f.kml | sort | uniq -c | head -30
+            echo "-- tags:"; grep -oE "<(TimeSpan|begin|end|description|innerBoundaryIs|MultiGeometry)[^>]*>[^<]{0,80}" f.kml | sort | uniq -c | head
+          done
