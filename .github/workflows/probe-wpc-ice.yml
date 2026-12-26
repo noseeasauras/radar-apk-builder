@@ -1,0 +1,18 @@
+name: Probe WPC ice odds files
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/probe-wpc-ice.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: |
+          B=https://www.wpc.ncep.noaa.gov/pwpf/latest_kml
+          echo "-- listing:"; curl -sS -A "Mozilla/5.0" "$B/" | grep -oiE 'prb_24h[a-z]*(ice|zr|frz)[a-z0-9_]*\.kmz' | sort -u | head -80
+          for a in 01 10 25 50; do for n in prb_24hicez prb_24hice prb_24hfrzr prb_24hzr; do
+            c=$(curl -sS -A "Mozilla/5.0" -o f.kmz -w "%{http_code}" "$B/${n}_ge${a}_f024_cntr_latest.kmz"); [ "$c" = 200 ] && { echo "OK ${n}_ge${a}"; unzip -p f.kmz '*.kml' | grep -oE "<name>[^<]*</name>|<snippet>[^<]*" | sort | uniq -c | head -20; }; done; done; true
