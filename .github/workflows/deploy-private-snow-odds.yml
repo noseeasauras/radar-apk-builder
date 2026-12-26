@@ -44,3 +44,6 @@ jobs:
           for p in "Denver lat=39.74&lon=-104.99" "Marquette lat=46.54&lon=-87.40" "Buffalo lat=42.89&lon=-78.88"; do
             echo "${p%% *}: $(curl -sS -w ' http %{http_code} in %{time_total}s' "$U/?${p#* }")"
           done
+          echo "-- ice file contents:"
+          curl -sS -A "Mozilla/5.0" -o i.kmz "https://www.wpc.ncep.noaa.gov/pwpf/latest_kml/prb_24hicez_ge.01_f024_cntr_latest.kmz"
+          unzip -p i.kmz '*.kml' | grep -oE "<name>[^<]*</name>|<snippet>[^<]*" | sort | uniq -c
