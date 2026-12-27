@@ -35,6 +35,7 @@ jobs:
               const wx = await loadAtmos({ name, lat, lon }, { api: "https://accurateweather.noseeasauras.workers.dev" });
               if (!wx || !wx.us) { console.log("OUT", name, "no load"); continue; }
               const us = await loadUsBlend(wx.us);
+              if (name === "Greensboro") { const p = await (await fetch(`https://api.weather.gov/points/${lat},${lon}`, { headers: { "User-Agent": "check" } })).json(); const f = await (await fetch(p.properties.forecast, { headers: { "User-Agent": "check" } })).json(); for (const x of f.properties.periods.slice(0, 3)) console.log("OUT NWS", x.name, x.detailedForecast); }
               const { hazardBoxes } = await import("./src/lib/hazards");
               for (const [tab, days] of [["next", wx.days], ["us", us.days]] as const) for (const b of hazardBoxes(days, null, wx.us.tz, Date.now())) console.log("OUT", name, tab, "BOX", b.title, JSON.stringify(b.lines.slice(0, 4)), b.confidence);
               for (const [tab, days, n3] of [["next", wx.days, wx.next3], ["us", us.days, us.next3]] as const) {
