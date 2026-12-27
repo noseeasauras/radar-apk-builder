@@ -30,4 +30,4 @@ jobs:
                       print("OUT",name,extra or "hourly","step",step,len(pick),dict(sorted(collections.Counter(pick).items(), key=lambda k: -99 if k[0] is None else k[0])))
                   print("OUT",name,"steps",sorted(collections.Counter((int(t[i+1][8:10])*24+int(t[i+1][11:13]))-(int(t[i][8:10])*24+int(t[i][11:13])) for i in range(len(t)-1)).items())[-4:])
           PY
-          sed -i 's/^          //' c.py; python3 c.py
+          python3 c.py
