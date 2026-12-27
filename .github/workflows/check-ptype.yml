@@ -1,0 +1,25 @@
+name: Check European precipitation type
+
+# Temporary: public forecast points only.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-ptype.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Look
+        run: |
+          for m in ecmwf_ifs ecmwf_ifs025 ecmwf_aifs025_single; do
+            for p in "Greensboro 36.07 -79.79" "Marquette 46.54 -87.40" "Fargo 46.88 -96.79" "Anchorage 61.22 -149.90"; do
+              set -- $p
+              curl -s "https://api.open-meteo.com/v1/forecast?latitude=$2&longitude=$3&models=$m&hourly=precipitation_type,precipitation,temperature_2m&temperature_unit=fahrenheit&forecast_days=11&timezone=auto" > j.json
+              python3 -c 'import json,collections,sys; j=json.load(open("j.json")); h=j.get("hourly") or {}; v=next((h[k] for k in h if k.startswith("precipitation_type")),None); print("OUT",sys.argv[1],sys.argv[2], j.get("reason") or ("missing" if v is None else (len(v), sum(x is not None for x in v), dict(collections.Counter(v).most_common()))))' $m $1
+            done
+          done
