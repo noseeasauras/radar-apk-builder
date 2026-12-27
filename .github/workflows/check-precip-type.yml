@@ -57,7 +57,7 @@ jobs:
                 H.time.forEach((t, i) => {
                   const hr = +t.slice(11, 13), day = t.slice(0, 10);
                   const inHalf = half === "Day" ? day === d.isoDate && hr >= 6 && hr < 18 : (day === d.isoDate && hr >= 18) || (day === next && hr < 6);
-                  if (inHalf && H.precipitation[i] > 0.002) console.log(`hr ${t} T ${H.temperature_2m[i]} wetbulb ${wb(H.temperature_2m[i], H.relative_humidity_2m[i]).toFixed(1)} t925 ${H.temperature_925hPa?.[i]} t850 ${H.temperature_850hPa?.[i]} precip ${H.precipitation[i]} snow ${H.snowfall[i]}`);
+                  if (inHalf && hr % 2 === 0) console.log(`hr ${t} T ${H.temperature_2m[i]} wetbulb ${wb(H.temperature_2m[i], H.relative_humidity_2m[i]).toFixed(1)} t925 ${H.temperature_925hPa?.[i]} t850 ${H.temperature_850hPa?.[i]} precip ${H.precipitation[i]} snow ${H.snowfall[i]}`);
                 });
               }
             }
