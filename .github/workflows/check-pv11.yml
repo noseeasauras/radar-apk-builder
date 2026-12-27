@@ -1,0 +1,76 @@
+name: Check hazard boxes
+
+# Temporary: the app's own forecast code for public city points; prints only public forecast text.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-pv11.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: 0b1d2bfc23c53bcaec5df7540a8fc02931fa81f7
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Look
+        run: |
+          cd src/native
+          python3 - <<'PY'
+          f="src/lib/usblend.ts"; s=open(f).read()
+          def sub(a,b):
+              global s
+              assert s.count(a)==1,(a,s.count(a)); s=s.replace(a,b)
+          sub('export type Src = "ecmwf" | "aifs" | "gfs";','export type Src = "ecmwf" | "aifs" | "gfs" | "rrfs";')
+          sub('{ ecmwf: 50, aifs: 30, gfs: 20 };','{ ecmwf: 0, aifs: 0, gfs: 0, rrfs: 0 };')
+          sub('gfs: "ncep_gfs_global" };','gfs: "google_weathernext3_ensemble_mean", rrfs: "ncep_nbm_conus" };')
+          w="`https://ensemble-api.open-meteo.com/v1/ensemble?${base}&models=google_weathernext3_ensemble_mean&hourly=temperature_2m,precipitation,snowfall,cloud_cover,wind_speed_10m,wind_direction_10m,weather_code,relative_humidity_2m${tail}`"
+          sub('one([api("gfs", "ncep_gfs_global", full, tail), api("forecast", "gfs_global", full, tail), api("gfs", "gfs_global", lite, tail)]),','one(['+w+', '+w+']),')
+          sub('return { ecmwf, aifs, gfs, upper: air,','return { ecmwf, aifs, gfs, rrfs: await one(Array(3).fill(api("gfs", "ncep_nbm_conus", full, tail.replace("forecast_days=11", "forecast_days=4")))), upper: air,')
+          sub('export async function fetchModels(','const seen = new Map<string, any>();\nexport async function fetchModels(lat: number, lon: number): Promise<Models> { const k = lat + "," + lon; if (!seen.has(k)) seen.set(k, await rawModels(lat, lon)); return seen.get(k); }\nasync function rawModels(')
+          if "export const WEIGHTS" not in s: sub('const WEIGHTS','export const WEIGHTS')
+          open(f,"w").write(s)
+          PY
+          cat > c.ts <<'TS'
+          import { loadAtmos, fetchJson, halfKeys, modelHalf } from "./src/lib/atmos";
+          import { loadUsBlend, fetchModels, WEIGHTS } from "./src/lib/usblend";
+          (async () => {
+            for (const [name, lat, lon] of [["Greensboro", 36.0726, -79.792], ["Snowshoe", 38.41, -79.99]] as const) {
+              const wx = await loadAtmos({ name, lat, lon }, { api: "https://accurateweather.noseeasauras.workers.dev" });
+              if (!wx || !wx.us) { console.log("OUT", name, "no load"); continue; }
+              const m: any = await fetchModels(lat, lon);
+              for (const k of ["ecmwf","aifs","gfs","rrfs","hrrrType"]) console.log("OUT", name, "HAS", k, !!m[k]?.hourly, Object.keys(m[k]?.hourly ?? {}).some((x) => x.startsWith("snowfall")));
+              for (const [mix, w] of [["AIFS+WN3", { aifs: 50, gfs: 50 }], ["WN3+NBM", { gfs: 50, rrfs: 50 }], ["NBM+EC+AIFS", { rrfs: 1, ecmwf: 1, aifs: 1 }]] as const) {
+                Object.assign(WEIGHTS, { ecmwf: 0, aifs: 0, gfs: 0, rrfs: 0 }, w);
+                const us = await loadUsBlend(wx.us);
+                const d = us.days[0];
+                for (const h of [d.day, d.night]) if (h) console.log("OUT", name, mix, h.name, "|", h.short, h.temp, "|", h.text);
+              }
+              try { const p = await fetchJson(`https://api.weather.gov/points/${lat},${lon}`, { "User-Agent": "forecast-check" }); const f = await fetchJson(p.properties.forecast, { "User-Agent": "forecast-check" });
+                console.log("OUT", name, "NWS updated", f.properties.updateTime); for (const q of f.properties.periods.slice(0, 2)) console.log("OUT", name, "NWS", q.name, q.detailedForecast);
+                const al = await fetchJson(`https://api.weather.gov/alerts/active?point=${lat},${lon}`, { "User-Agent": "forecast-check" }); for (const q of al.features) console.log("OUT", name, "ALERT", q.properties.event, q.properties.headline); } catch (e: any) { console.log("OUT", name, "NWS fail", e.message); }
+            }
+          })().catch((e) => console.log("OUT error", e.stack));
+          TS
+          # stand-ins for the phone-only modules
+          for m in expo-file-system react-native; do mkdir -p node_modules/$m; done
+          echo 'exports.File=class{constructor(){this.exists=false}textSync(){return ""}write(){}};exports.Paths={document:""}' > node_modules/expo-file-system/index.js
+          echo 'exports.Platform={OS:"web",select:(o)=>o.web||o.default};exports.StyleSheet={create:(x)=>x};exports.Appearance={getColorScheme:()=>"dark"}' > node_modules/react-native/index.js
+          # anything else that only exists on the phone gets an empty stand-in
+          cat > stub.cjs <<'JS'
+          const M = require("module"), load = M._load;
+          const any = () => new Proxy(function () {}, { get: (_, k) => (k === "__esModule" ? false : any()), apply: () => any(), construct: () => any() });
+          M._load = function (r, ...rest) { try { return load.call(this, r, ...rest); } catch (e) { if (/^(expo|@expo|@react|react)/.test(r)) return any(); throw e; } };
+          JS
+          NODE_OPTIONS="--require $PWD/stub.cjs" npx -y tsx c.ts 2>&1 | grep "^OUT\|rror" | head -500
