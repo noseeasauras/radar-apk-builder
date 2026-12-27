@@ -1,0 +1,53 @@
+name: Check hazard boxes
+
+# Temporary: the app's own forecast code for public city points; prints only public forecast text.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-live.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: 7f320bf9e45e9702013b3f666de149b5b6ea4462
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Look
+        run: |
+          cd src/native
+          cat > c.ts <<'TS'
+          import { loadAtmos } from "./src/lib/atmos";
+          import { loadUsBlend, NBM_WEIGHTS } from "./src/lib/usblend";
+          (async () => {
+            for (const [name, lat, lon] of [["Greensboro", 36.0726, -79.792], ["Snowshoe", 38.41, -79.99]] as const) {
+              const wx = await loadAtmos({ name, lat, lon }, { api: "https://accurateweather.noseeasauras.workers.dev" });
+              if (!wx || !wx.us) { console.log("OUT", name, "no load"); continue; }
+              const n = await loadUsBlend(wx.us, NBM_WEIGHTS);
+              console.log("OUT", name, "days", n.days.length, "next3", n.next3?.headline, n.next3?.subtext);
+              for (const d of n.days) console.log("OUT", name, d.displayDate, "|", d.day?.text ?? "", "|N|", d.night?.text ?? "", JSON.stringify(d.night?.models));
+            }
+          })().catch((e) => console.log("OUT error", e.stack));
+          TS
+          # stand-ins for the phone-only modules
+          for m in expo-file-system react-native; do mkdir -p node_modules/$m; done
+          echo 'exports.File=class{constructor(){this.exists=false}textSync(){return ""}write(){}};exports.Paths={document:""}' > node_modules/expo-file-system/index.js
+          echo 'exports.Platform={OS:"web",select:(o)=>o.web||o.default};exports.StyleSheet={create:(x)=>x};exports.Appearance={getColorScheme:()=>"dark"}' > node_modules/react-native/index.js
+          # anything else that only exists on the phone gets an empty stand-in
+          cat > stub.cjs <<'JS'
+          const M = require("module"), load = M._load;
+          const any = () => new Proxy(function () {}, { get: (_, k) => (k === "__esModule" ? false : any()), apply: () => any(), construct: () => any() });
+          M._load = function (r, ...rest) { try { return load.call(this, r, ...rest); } catch (e) { if (/^(expo|@expo|@react|react)/.test(r)) return any(); throw e; } };
+          JS
+          NODE_OPTIONS="--require $PWD/stub.cjs" npx -y tsx c.ts 2>&1 | grep "^OUT\|rror" | head -500
