@@ -1,0 +1,65 @@
+name: Check hazard boxes
+
+# Temporary: the app's own forecast code for public city points; prints only public forecast text.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-eu.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: native-app
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Look
+        run: |
+          cd src/native
+          cat > c.ts <<'TS'
+          import { loadAtmos, fetchJson } from "./src/lib/atmos";
+          import { loadUsBlend } from "./src/lib/usblend";
+          import { euTypeByHour, euTypeUrl } from "./src/lib/euType";
+          import { hazardBoxes } from "./src/lib/hazards";
+          import { fetchOutlooks } from "./src/lib/outlooks";
+          (async () => {
+            for (const [name, lat, lon] of [["Snowshoe", 38.41, -79.99], ["BigSky", 45.28, -111.40], ["SouthLakeTahoe", 38.93, -119.98]] as const) {
+              const wx = await loadAtmos({ name, lat, lon }, { api: "https://accurateweather.noseeasauras.workers.dev" });
+              if (!wx || !wx.us) { console.log("OUT", name, "no load"); continue; }
+              const tz = wx.us.tz;
+              const types = euTypeByHour(await fetchJson(euTypeUrl(lat, lon)), tz);
+              const count: Record<string, number> = {};
+              for (const c of types.values()) count[c] = (count[c] || 0) + 1;
+              console.log("OUT", name, tz, "European type hours", types.size, JSON.stringify(count));
+              const us = await loadUsBlend(wx.us);
+              const outlooks = await fetchOutlooks(lat, lon).catch(() => null);
+              for (const [tab, days] of [["next", wx.days], ["us", us.days]] as const) {
+                for (const d of days) console.log("OUT", name, tab, d.isoDate.slice(5), [d.day, d.night].map((h) => (h ? h.short + " " + h.temp : "-")).join(" | "));
+                for (const b of hazardBoxes(days, outlooks, tz, Date.now())) console.log("OUT", name, tab, "BOX", b.title, JSON.stringify(b.lines), b.confidence);
+                for (const d of days.slice(0, 4)) for (const h of [d.day, d.night]) if (h && /snow|sleet|freez|wintry|mix/i.test(h.text)) console.log("OUT", name, tab, "TEXT", d.isoDate.slice(5), h.text);
+              }
+            }
+          })().catch((e) => console.log("OUT error", e.message));
+          TS
+          # stand-ins for the phone-only modules
+          for m in expo-file-system react-native; do mkdir -p node_modules/$m; done
+          echo 'exports.File=class{constructor(){this.exists=false}textSync(){return ""}write(){}};exports.Paths={document:""}' > node_modules/expo-file-system/index.js
+          echo 'exports.Platform={OS:"web",select:(o)=>o.web||o.default};exports.StyleSheet={create:(x)=>x};exports.Appearance={getColorScheme:()=>"dark"}' > node_modules/react-native/index.js
+          # anything else that only exists on the phone gets an empty stand-in
+          cat > stub.cjs <<'JS'
+          const M = require("module"), load = M._load;
+          const any = () => new Proxy(function () {}, { get: (_, k) => (k === "__esModule" ? false : any()), apply: () => any(), construct: () => any() });
+          M._load = function (r, ...rest) { try { return load.call(this, r, ...rest); } catch (e) { if (/^(expo|@expo|@react|react)/.test(r)) return any(); throw e; } };
+          JS
+          NODE_OPTIONS="--require $PWD/stub.cjs" npx -y tsx c.ts 2>&1 | grep "^OUT\|rror" | head -200
