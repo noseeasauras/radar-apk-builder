@@ -1,0 +1,67 @@
+name: Check rain or snow live
+
+# Temporary: prints forecast wording and the public model temperatures behind it, for Greensboro.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-precip-type.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: native-app
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Load both tabs
+        working-directory: private-source/native
+        run: |
+          npm ci >/dev/null 2>&1
+          npx tsc src/lib/usblend.ts src/lib/atmos.ts --outDir .chk --module commonjs --target es2022 --skipLibCheck --ignoreConfig >/dev/null 2>&1 || true
+          cat > .chk/run.js <<'JS'
+          const Module = require("module"), load = Module._load;
+          Module._load = function (req, ...rest) {
+            if (req === "./aw") return { fetchAmbientList: async () => [] };
+            if (req === "./theme") return { isLowAlertTitle: () => false, ATMOS_THEMES: { dry: {} } };
+            if (req === "./lowVision") return { k: (x) => x };
+            return load.call(this, req, ...rest);
+          };
+          const N = require("./atmos.js"), U = require("./usblend.js");
+          const lat = 36.0726, lon = -79.792;
+          const wb = (tF, rh) => { const t = (tF - 32) / 1.8; return (t * Math.atan(0.151977 * Math.sqrt(rh + 8.313659)) + Math.atan(t + rh) - Math.atan(rh - 1.676331) + 0.00391838 * Math.pow(rh, 1.5) * Math.atan(0.023101 * rh) - 4.686035) * 1.8 + 32; };
+          (async () => {
+            const n = await N.loadAtmos({ name: "Greensboro", lat, lon }, { api: "https://accurateweather.noseeasauras.workers.dev" });
+            const us = await U.loadUsBlend(n.us);
+            const q = `latitude=${lat}&longitude=${lon}&temperature_unit=fahrenheit&precipitation_unit=inch&timezone=auto&forecast_days=11`;
+            const e = await (await fetch(`https://api.open-meteo.com/v1/forecast?${q}&models=ecmwf_ifs&hourly=temperature_2m,relative_humidity_2m,temperature_925hPa,temperature_850hPa,precipitation,snowfall`)).json();
+            const w = await (await fetch(`https://ensemble-api.open-meteo.com/v1/ensemble?${q}&models=google_weathernext3_ensemble_mean&hourly=temperature_2m`)).json();
+            console.log("== Google WeatherNext 3 hours answered:", (w.hourly?.temperature_2m || []).filter((v) => v != null).length);
+            const H = e.hourly;
+            for (const [tab, days] of [["Next Weather", n.days], ["U.S. Blend", us.days]]) {
+              for (const d of days) for (const [half, h] of [["Day", d.day], ["Night", d.night]]) {
+                if (!h || !/snow|flurr|sleet|freez|wintry/i.test(h.text)) continue;
+                console.log(`== ${tab} ${d.isoDate} ${half} shown temp ${h.temp}: ${h.text}`);
+                const next = new Date(Date.parse(d.isoDate + "T12:00:00Z") + 86400000).toISOString().slice(0, 10);
+                H.time.forEach((t, i) => {
+                  const hr = +t.slice(11, 13), day = t.slice(0, 10);
+                  const inHalf = half === "Day" ? day === d.isoDate && hr >= 6 && hr < 18 : (day === d.isoDate && hr >= 18) || (day === next && hr < 6);
+                  if (inHalf && H.precipitation[i] > 0.002) console.log(`hr ${t} T ${H.temperature_2m[i]} wetbulb ${wb(H.temperature_2m[i], H.relative_humidity_2m[i]).toFixed(1)} t925 ${H.temperature_925hPa?.[i]} t850 ${H.temperature_850hPa?.[i]} precip ${H.precipitation[i]} snow ${H.snowfall[i]}`);
+                });
+              }
+            }
+          })().catch((e) => { console.log("load failed:", e.message); process.exit(1); });
+          JS
+          sed -i 's/^          //' .chk/run.js
+          node .chk/run.js
