@@ -47,4 +47,10 @@ jobs:
           for m in expo-file-system react-native; do mkdir -p node_modules/$m; done
           echo 'exports.File=class{constructor(){this.exists=false}textSync(){return ""}write(){}};exports.Paths={document:""}' > node_modules/expo-file-system/index.js
           echo 'exports.Platform={OS:"web",select:(o)=>o.web||o.default};exports.StyleSheet={create:(x)=>x};exports.Appearance={getColorScheme:()=>"dark"}' > node_modules/react-native/index.js
-          npx -y tsx c.ts 2>&1 | grep "^OUT\|rror" | head -30
+          # anything else that only exists on the phone gets an empty stand-in
+          cat > stub.cjs <<'JS'
+          const M = require("module"), load = M._load;
+          const any = () => new Proxy(function () {}, { get: (_, k) => (k === "__esModule" ? false : any()), apply: () => any(), construct: () => any() });
+          M._load = function (r, ...rest) { try { return load.call(this, r, ...rest); } catch (e) { if (/^(expo|@expo|@react|react)/.test(r)) return any(); throw e; } };
+          JS
+          NODE_OPTIONS="--require $PWD/stub.cjs" npx -y tsx c.ts 2>&1 | grep "^OUT\|rror" | head -30
