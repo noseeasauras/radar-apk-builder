@@ -27,12 +27,6 @@ jobs:
       - name: Look
         run: |
           cd src/native
-          python3 - <<'PY'
-          f="src/lib/atmos.ts"; s=open(f).read()
-          k="    total += wgt; if (hv.cold) cold = true;\n"
-          s=s.replace(k, k+"    if (keys[0] === \"2026-12-27T18\" || keys[0] === \"2026-12-29T18\") { const r = m.hrrrType?.hourly, n = r?.time?.findIndex((t: string) => t.startsWith(k)), e = m.ecmwf.hourly, i = e.time.findIndex((t: string) => t.startsWith(k)); console.log(\"OUT V\", k.slice(5), Math.round(m.ecmwf.latitude), hv.votes.join(\"+\"), \"noice\", noIce, \"H\", r?.temperature_2m?.[n], r?.weather_code?.[n], r?.precipitation?.[n], r?.temperature_925hPa?.[n], r?.temperature_850hPa?.[n], \"E\", e.temperature_2m?.[i], e.precipitation?.[i], \"eu\", m.ptype?.get(k)); }\n")
-          open(f,"w").write(s)
-          PY
           cat > c.ts <<'TS'
           import { loadAtmos } from "./src/lib/atmos";
           import { loadUsBlend } from "./src/lib/usblend";
