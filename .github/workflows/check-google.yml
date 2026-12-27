@@ -1,0 +1,52 @@
+name: Check Google tab live
+
+# Temporary: loads both Accurate Weather tabs for Greensboro.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-google.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: native-app
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Load both tabs
+        working-directory: private-source/native
+        run: |
+          npm ci >/dev/null 2>&1
+          npx tsc src/lib/usblend.ts src/lib/atmos.ts src/lib/snow.ts --outDir .chk --module commonjs --target es2022 --skipLibCheck --ignoreConfig >/dev/null 2>&1 || true
+          cat > .chk/run.js <<'JS'
+          const Module = require("module"), load = Module._load;
+          Module._load = function (req, ...rest) {
+            if (req === "./aw") return { fetchAmbientList: async () => [] };
+            if (req === "./theme") return { isLowAlertTitle: () => false, ATMOS_THEMES: { dry: {} } };
+            if (req === "./lowVision") return { k: (x) => x };
+            return load.call(this, req, ...rest);
+          };
+          const N = require("./atmos.js"), U = require("./usblend.js"), S = require("./snow.js");
+          (async () => {
+            const n = await N.loadAtmos({ name: "Greensboro", lat: 36.0726, lon: -79.792 }, { api: "https://accurateweather.noseeasauras.workers.dev" });
+            const us = await U.loadUsBlend(n.us);
+            for (const [tab, x] of [["Next Weather", n], ["U.S. Blend", us]]) {
+              console.log(`== ${tab}: ${x.days.length} cards, snow box: ${S.snowBox(x.days).line || "(hidden)"} second box: ${S.iceBox(x.days).line || "(hidden)"}`);
+              console.log("== next 3:", x.next3?.label);
+              for (const d of x.days.slice(0, 2)) console.log("== " + d.label);
+            }
+          })().catch((e) => { console.log("load failed:", e.message); process.exit(1); });
+          JS
+          sed -i 's/^          //' .chk/run.js
+          node .chk/run.js
