@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: noseeasauras/blendedforecast
-          ref: 18760d2a
+          ref: 18760d232eb3d7a441e3f63acec51ba18ac62e49
           token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
           path: old
           persist-credentials: false
