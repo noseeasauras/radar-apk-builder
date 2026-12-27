@@ -43,4 +43,6 @@ jobs:
             }
           })().catch((e) => console.log("OUT error", e.message));
           TS
+          mkdir -p node_modules/expo-file-system && echo 'module.exports={}' > node_modules/expo-file-system/index.js
+          cp -r node_modules/expo-file-system node_modules/stub
           npx -y tsx c.ts 2>&1 | grep "^OUT\|rror" | head -30
