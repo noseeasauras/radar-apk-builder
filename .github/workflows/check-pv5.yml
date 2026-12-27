@@ -1,0 +1,78 @@
+name: Check hazard boxes
+
+# Temporary: the app's own forecast code for public city points; prints only public forecast text.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-pv5.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: 0b1d2bfc23c53bcaec5df7540a8fc02931fa81f7
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Look
+        run: |
+          cd src/native
+          python3 - <<'PY'
+          f="src/lib/usblend.ts"; s=open(f).read()
+          def sub(a,b):
+              global s
+              assert s.count(a)==1,(a,s.count(a)); s=s.replace(a,b)
+          sub('export type Src = "ecmwf" | "aifs" | "gfs";','export type Src = "ecmwf" | "aifs" | "gfs" | "hrrr" | "rrfs";')
+          sub('{ ecmwf: 50, aifs: 30, gfs: 20 };','{ ecmwf: 0, aifs: 50, gfs: 0, hrrr: 0, rrfs: 50 };')
+          sub('gfs: "ncep_gfs_global" };','gfs: "ncep_gfs_global", hrrr: "ncep_hrrr_conus", rrfs: "ncep_rrfs_conus" };')
+          sub('return { ecmwf, aifs, gfs, upper: air,','return { ecmwf, aifs, gfs, hrrr: await one(Array(3).fill(api("gfs", "ncep_hrrr_conus", full, tail.replace("forecast_days=11", "forecast_days=3")))), rrfs: await one(Array(3).fill(api("gfs", "ncep_rrfs_conus", full, tail.replace("forecast_days=11", "forecast_days=4")))), upper: air,')
+          import re
+          def sw(a,b,c=1):
+              global s
+              assert s.count(a)==c,(a,s.count(a)); s=s.replace(a,b)
+          sw('one([api("forecast", "ecmwf_aifs025_single", full, tail), api("forecast", "ecmwf_aifs025_single", lite, tail)]),', 'one([`https://ensemble-api.open-meteo.com/v1/ensemble?${base}&models=google_weathernext3_ensemble_mean&hourly=temperature_2m,precipitation,snowfall,cloud_cover,wind_speed_10m,wind_direction_10m,weather_code,relative_humidity_2m${tail}`]),')
+          sw('api("gfs", "ncep_rrfs_conus", full, tail.replace("forecast_days=11", "forecast_days=4"))', 'api("gfs", "ncep_nbm_conus", full, tail.replace("forecast_days=11", "forecast_days=4"))')
+          s=re.sub(r'(MODEL_ID[^\n]*?)aifs: "[a-z0-9_]+"', r'\1aifs: "google_weathernext3_ensemble_mean"', s, count=1)
+          sw('rrfs: "ncep_rrfs_conus" };', 'rrfs: "ncep_nbm_conus" };')
+          open(f,"w").write(s)
+          PY
+          cat > c.ts <<'TS'
+          import { loadAtmos, fetchJson, halfKeys, modelHalf } from "./src/lib/atmos";
+          import { loadUsBlend, fetchModels } from "./src/lib/usblend";
+          (async () => {
+            for (const [name, lat, lon] of [["Greensboro", 36.0726, -79.792], ["Snowshoe", 38.41, -79.99]] as const) {
+              const wx = await loadAtmos({ name, lat, lon }, { api: "https://accurateweather.noseeasauras.workers.dev" });
+              if (!wx || !wx.us) { console.log("OUT", name, "no load"); continue; }
+              const us = await loadUsBlend(wx.us);
+              const d = us.days[0];
+              for (const h of [d.day, d.night]) if (h) console.log("OUT", name, h.name, "|", h.short, h.temp, "|", h.text, "|", JSON.stringify(h.models));
+              const m: any = await fetchModels(lat, lon);
+              for (const isDay of [true, false]) for (const [s, id] of [["ecmwf","ecmwf_ifs"],["aifs","google_weathernext3_ensemble_mean"],["gfs","ncep_gfs_global"],["hrrr","ncep_hrrr_conus"],["rrfs","ncep_nbm_conus"]]) {
+                const x = modelHalf(m[s], id, halfKeys("2026-12-27", isDay), isDay); console.log("OUT", name, "SRC", isDay ? "day" : "night", s, x ? `t ${x.t} water ${x.rain?.toFixed(2)} snow ${x.snow?.toFixed(1)} gust ${x.gust}` : "none"); }
+              try { const p = await fetchJson(`https://api.weather.gov/points/${lat},${lon}`, { "User-Agent": "forecast-check" }); const f = await fetchJson(p.properties.forecast, { "User-Agent": "forecast-check" });
+                console.log("OUT", name, "NWS updated", f.properties.updateTime); for (const q of f.properties.periods.slice(0, 2)) console.log("OUT", name, "NWS", q.name, q.detailedForecast);
+                const al = await fetchJson(`https://api.weather.gov/alerts/active?point=${lat},${lon}`, { "User-Agent": "forecast-check" }); for (const q of al.features) console.log("OUT", name, "ALERT", q.properties.event, q.properties.headline); } catch (e: any) { console.log("OUT", name, "NWS fail", e.message); }
+            }
+          })().catch((e) => console.log("OUT error", e.stack));
+          TS
+          # stand-ins for the phone-only modules
+          for m in expo-file-system react-native; do mkdir -p node_modules/$m; done
+          echo 'exports.File=class{constructor(){this.exists=false}textSync(){return ""}write(){}};exports.Paths={document:""}' > node_modules/expo-file-system/index.js
+          echo 'exports.Platform={OS:"web",select:(o)=>o.web||o.default};exports.StyleSheet={create:(x)=>x};exports.Appearance={getColorScheme:()=>"dark"}' > node_modules/react-native/index.js
+          # anything else that only exists on the phone gets an empty stand-in
+          cat > stub.cjs <<'JS'
+          const M = require("module"), load = M._load;
+          const any = () => new Proxy(function () {}, { get: (_, k) => (k === "__esModule" ? false : any()), apply: () => any(), construct: () => any() });
+          M._load = function (r, ...rest) { try { return load.call(this, r, ...rest); } catch (e) { if (/^(expo|@expo|@react|react)/.test(r)) return any(); throw e; } };
+          JS
+          NODE_OPTIONS="--require $PWD/stub.cjs" npx -y tsx c.ts 2>&1 | grep "^OUT\|rror" | head -500
