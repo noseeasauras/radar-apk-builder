@@ -1,6 +1,6 @@
 name: Check hazard boxes
 
-# Temporary: the app's own forecast code for public city points; prints only public forecast text.
+# Temporary (recheck): the app's own forecast code for public city points; prints only public forecast text.
 on:
   push:
     branches: [main]
