@@ -33,7 +33,7 @@ jobs:
           import { euTypeByHour, euTypeUrl } from "./src/lib/euType";
           (async () => {
             for (const [name, lat, lon] of [["Greensboro", 36.07, -79.79], ["Marquette", 46.54, -87.4], ["Fargo", 46.88, -96.79], ["Buffalo", 42.89, -78.88]] as const) {
-              const types = euTypeByHour(await fetchJson(euTypeUrl(lat, lon)));
+              const types = euTypeByHour(await fetchJson(euTypeUrl(lat, lon)), name === "Fargo" ? "America/Chicago" : name === "Marquette" ? "America/Detroit" : "America/New_York");
               const count: Record<string, number> = {};
               for (const c of types.values()) count[c] = (count[c] || 0) + 1;
               console.log("OUT", name, "European type hours", types.size, JSON.stringify(count));
