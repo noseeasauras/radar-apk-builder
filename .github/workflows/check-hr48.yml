@@ -1,0 +1,64 @@
+name: Check hazard boxes
+
+# Temporary: the app's own forecast code for public city points; prints only public forecast text.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-hr48.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: 0376c08bdc8344ae0d2b3497048235178c042af3
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Look
+        run: |
+          cd src/native
+          cat > c.ts <<'TS'
+          import { loadAtmos } from "./src/lib/atmos";
+          import { loadUsBlend, fetchModels, blendHalf } from "./src/lib/usblend";
+          import { halfKeys } from "./src/lib/atmos";
+          (async () => {
+            for (const [name, lat, lon] of [["Snowshoe", 38.41, -79.99], ["BigSky", 45.28, -111.40], ["Tahoe", 38.93, -119.98], ["Greensboro", 36.07, -79.79]] as const) {
+              const wx = await loadAtmos({ name, lat, lon }, { api: "https://accurateweather.noseeasauras.workers.dev" });
+              if (!wx || !wx.us) { console.log("OUT", name, "no load"); continue; }
+              const us = await loadUsBlend(wx.us);
+              const m = await fetchModels(lat, lon);
+              for (let i = 0; i < 4; i++) { const k = new Date(Date.parse("2026-12-27T12:00:00Z") + i * 86400000).toISOString().slice(0, 10);
+                for (const isDay of [true, false]) { const x = blendHalf(m, halfKeys(k, isDay), isDay, true); console.log("OUT", name, "SRC", k.slice(5), isDay ? "day" : "night", x?.hrrr ? "HRRR" : "blend", x?.t, x?.rainIn.toFixed(2), x?.snowIn.toFixed(1), x?.gustAvg); } }
+              const { hazardBoxes } = await import("./src/lib/hazards");
+              for (const [tab, days] of [["next", wx.days], ["us", us.days]] as const) for (const b of hazardBoxes(days, null, wx.us.tz, Date.now())) console.log("OUT", name, tab, "BOX", b.title, JSON.stringify(b.lines.slice(0, 4)), b.confidence);
+              for (const [tab, days, n3] of [["next", wx.days, wx.next3], ["us", us.days, us.next3]] as const) {
+                console.log("OUT", name, tab, "NEXT3", n3?.headline, "|", n3?.subtext);
+                for (const d of days.slice(0, 4)) for (const h of [d.day, d.night]) if (h) {
+                  console.log("OUT", name, tab, d.isoDate.slice(5), h.isDaytime ? "day" : "night", h.short, h.temp, h.temp <= 32 && /rain|shower|thunder/i.test(h.short) && !/freezing|snow/i.test(h.short) ? "<<CHECK" : "");
+                  if ((h.temp <= 32 && /rain|shower/i.test(h.short)) || (d.isoDate <= "2026-12-28" && (name === "Snowshoe" || name === "Greensboro"))) console.log("OUT", name, tab, "TEXT", h.text);
+                }
+              }
+            }
+          })().catch((e) => console.log("OUT error", e.stack));
+          TS
+          # stand-ins for the phone-only modules
+          for m in expo-file-system react-native; do mkdir -p node_modules/$m; done
+          echo 'exports.File=class{constructor(){this.exists=false}textSync(){return ""}write(){}};exports.Paths={document:""}' > node_modules/expo-file-system/index.js
+          echo 'exports.Platform={OS:"web",select:(o)=>o.web||o.default};exports.StyleSheet={create:(x)=>x};exports.Appearance={getColorScheme:()=>"dark"}' > node_modules/react-native/index.js
+          # anything else that only exists on the phone gets an empty stand-in
+          cat > stub.cjs <<'JS'
+          const M = require("module"), load = M._load;
+          const any = () => new Proxy(function () {}, { get: (_, k) => (k === "__esModule" ? false : any()), apply: () => any(), construct: () => any() });
+          M._load = function (r, ...rest) { try { return load.call(this, r, ...rest); } catch (e) { if (/^(expo|@expo|@react|react)/.test(r)) return any(); throw e; } };
+          JS
+          NODE_OPTIONS="--require $PWD/stub.cjs" npx -y tsx c.ts 2>&1 | grep "^OUT\|rror" | head -300
