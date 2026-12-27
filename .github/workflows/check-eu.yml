@@ -1,0 +1,60 @@
+name: Check hazard boxes
+
+# Temporary: the app's own forecast code for public city points; prints only public forecast text.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-eu.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: native-app
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Look
+        run: |
+          cd src/native
+          cat > c.ts <<'TS'
+          import { loadAtmos, fetchJson } from "./src/lib/atmos";
+          import { loadUsBlend } from "./src/lib/usblend";
+          import { euTypeByHour, euTypeUrl } from "./src/lib/euType";
+          (async () => {
+            for (const [name, lat, lon] of [["Greensboro", 36.07, -79.79], ["Marquette", 46.54, -87.4], ["Fargo", 46.88, -96.79], ["Buffalo", 42.89, -78.88]] as const) {
+              const types = euTypeByHour(await fetchJson(euTypeUrl(lat, lon)));
+              const count: Record<string, number> = {};
+              for (const c of types.values()) count[c] = (count[c] || 0) + 1;
+              console.log("OUT", name, "European type hours", types.size, JSON.stringify(count));
+              const wx = await loadAtmos({ name, lat, lon }, { api: "https://accurateweather.noseeasauras.workers.dev" });
+              if (!wx) { console.log("OUT", name, "no load"); continue; }
+              const us = wx.us ? await loadUsBlend(wx.us) : null;
+              for (const [tab, days] of [["next", wx.days], ["us", us?.days || []]] as const) {
+                const hits = days.flatMap((d) => [d.day, d.night].filter((h) => h && /snow|sleet|freezing|wintry|flurr/i.test(h.text)).map((h) => d.isoDate.slice(5) + " " + h!.short + " " + h!.temp));
+                console.log("OUT", name, tab, "days", days.length, "winter wording", JSON.stringify(hits));
+              }
+            }
+          })().catch((e) => console.log("OUT error", e.message));
+          TS
+          # stand-ins for the phone-only modules
+          for m in expo-file-system react-native; do mkdir -p node_modules/$m; done
+          echo 'exports.File=class{constructor(){this.exists=false}textSync(){return ""}write(){}};exports.Paths={document:""}' > node_modules/expo-file-system/index.js
+          echo 'exports.Platform={OS:"web",select:(o)=>o.web||o.default};exports.StyleSheet={create:(x)=>x};exports.Appearance={getColorScheme:()=>"dark"}' > node_modules/react-native/index.js
+          # anything else that only exists on the phone gets an empty stand-in
+          cat > stub.cjs <<'JS'
+          const M = require("module"), load = M._load;
+          const any = () => new Proxy(function () {}, { get: (_, k) => (k === "__esModule" ? false : any()), apply: () => any(), construct: () => any() });
+          M._load = function (r, ...rest) { try { return load.call(this, r, ...rest); } catch (e) { if (/^(expo|@expo|@react|react)/.test(r)) return any(); throw e; } };
+          JS
+          NODE_OPTIONS="--require $PWD/stub.cjs" npx -y tsx c.ts 2>&1 | grep "^OUT\|rror" | head -60
