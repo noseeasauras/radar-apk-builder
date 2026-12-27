@@ -17,13 +17,17 @@ jobs:
       - name: Look
         run: |
           cat > c.py <<'PY'
-          import json, urllib.request, datetime as dt
+          import json, time, urllib.request, urllib.error, datetime as dt
           M = [("ecmwf", "ecmwf_ifs", 40), ("aifs", "ecmwf_aifs025_single", 40), ("gfs", "ncep_gfs_global", 20)]
           for name, lat, lon in [("Tahoe", 38.93, -119.98), ("Greensboro", 36.07, -79.79)]:
               D = {}
               for s, m, w in M:
                   u = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&models={m}&hourly=precipitation,snowfall,temperature_2m&temperature_unit=fahrenheit&precipitation_unit=inch&timezone=auto&forecast_days=11"
-                  D[s] = json.load(urllib.request.urlopen(u))["hourly"]
+                  for n in range(8):
+                      try:
+                          D[s] = json.load(urllib.request.urlopen(u))["hourly"]; break
+                      except urllib.error.HTTPError as e:
+                          print("OUT retry", e.code); time.sleep(30)
               start = dt.date.fromisoformat(D["ecmwf"]["time"][0][:10])
               for i in range(10):
                   for half, a, b in [("day", 6, 18), ("night", 18, 30)]:
