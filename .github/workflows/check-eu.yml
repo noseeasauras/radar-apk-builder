@@ -59,6 +59,12 @@ jobs:
             }
           })().catch((e) => console.log("OUT error", e.message));
           TS
+          python3 - <<'PY'
+          f="src/lib/atmos.ts"; s=open(f).read()
+          k="  const dry = kind === \"rain\" || Math.round(coldest) > SNOW_MAX_F;\n"
+          s=s.replace(k, k+"  if (isDay !== undefined && key <= \"2027-01-01\" && (most >= 0.01 || mostSnow >= 0.1) && coldest <= 33) console.log(\"OUT KIND\", tz, key, isDay ? \"day\" : \"night\", String(kind), \"cold\", coldest, \"Grain\", g?.rain, \"Gsnow\", g?.snow, \"Erain\", e?.rain, \"Esnow\", e?.snow, \"nws\", nwsIce(grid, alerts, winStart, winEnd), \"eu\", keys.map((x) => m.ptype.get(x) ?? \"-\").join(\"\"));\n")
+          open(f,"w").write(s)
+          PY
           cp c.ts ../../old/native/c.ts
           for d in . ../../old/native; do
           ( cd $d
