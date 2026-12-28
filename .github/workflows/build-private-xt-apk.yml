@@ -1,0 +1,135 @@
+name: Build private XT APK
+
+# XT, the accessible X app, built from the PRIVATE noseeasauras/XT repo on this public repo's free runners.
+# Publishes the signed over-the-air update every run, and the APK to a private release when asked.
+# No source or key is printed here; a failed build saves its log to the private repo's build-log branch.
+# Run: Actions, Run workflow. Or push .triggers/xt-apk (APK and update) or .triggers/xt-ota (update only).
+on:
+  push:
+    branches: [main]
+    paths: [".triggers/xt-apk", ".triggers/xt-ota"]
+  workflow_dispatch:
+    inputs:
+      apk:
+        description: Also build the APK
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-xt
+  cancel-in-progress: false
+
+jobs:
+  xt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TOKEN: ${{ secrets.XT_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+      WANT_APK: ${{ github.event_name == 'workflow_dispatch' && inputs.apk || contains(github.event.head_commit.message, '[apk]') }}
+    steps:
+      - name: Check out private XT source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/XT
+          token: ${{ env.TOKEN }}
+          path: source
+          persist-credentials: false
+
+      - name: Check out the Cloudflare deploy settings
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/ai-studio
+          token: ${{ secrets.AISTUDIO_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: cf-source
+          sparse-checkout: private/cloudflare-deploy.env
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Made on the first run and kept in the private repo, so every later APK and update uses the same keys.
+      - name: Prepare the signing keys
+        run: |
+          URL="https://x-access-token:${TOKEN}@github.com/noseeasauras/XT.git"
+          SIGN="$RUNNER_TEMP/sign"
+          if git ls-remote --exit-code --heads "$URL" signing-xt > /dev/null 2>&1; then
+            git clone -q --depth 1 --branch signing-xt "$URL" "$SIGN" > /dev/null 2>&1 || { echo "Stopped: could not read the saved keys."; exit 1; }
+          else
+            mkdir "$SIGN" && cd "$SIGN"
+            PASS="$(openssl rand -hex 24)"; echo "::add-mask::$PASS"
+            keytool -genkeypair -keystore xt.keystore -alias xt -keyalg RSA -keysize 2048 -validity 36500 \
+              -storepass "$PASS" -keypass "$PASS" -dname "CN=XT, O=JDX Labs" > /dev/null 2>&1
+            printf '%s' "$PASS" > keystore-password.txt
+            openssl genrsa -out ota-key.pem 3072 > /dev/null 2>&1
+            git init -q -b signing-xt
+            git config user.name "radar-apk-builder"; git config user.email "actions@users.noreply.github.com"
+            git add . && git commit -q -m "XT signing keys"
+            git push -q "$URL" signing-xt > /dev/null 2>&1 || { echo "Stopped: could not save the keys."; exit 1; }
+          fi
+          PASS="$(cat "$SIGN/keystore-password.txt")"; echo "::add-mask::$PASS"
+          VERSION="$(date +%s)"
+          { echo "XT_KEYSTORE=$SIGN/xt.keystore"; echo "XT_KEYSTORE_PASSWORD=$PASS"; echo "OTA_VERSION=$VERSION";
+            echo "XT_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))"; echo "XT_VERSION_NAME=1.${GITHUB_RUN_NUMBER}"; } >> "$GITHUB_ENV"
+
+      - name: Install and test
+        working-directory: source
+        run: |
+          npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1 || { echo "Stopped: install failed."; exit 1; }
+          npm test > "$RUNNER_TEMP/test.log" 2>&1 || { echo "Stopped: tests failed."; exit 1; }
+          echo "Tests passed."
+
+      - name: Build the APK
+        if: env.WANT_APK == 'true'
+        working-directory: source
+        run: |
+          npx cap sync android > "$RUNNER_TEMP/cap.log" 2>&1 || { echo "Stopped: Capacitor sync failed."; exit 1; }
+          A=android/app/src/main/assets
+          openssl rsa -in "$RUNNER_TEMP/sign/ota-key.pem" -pubout -outform DER 2>/dev/null | base64 -w0 > "$A/ota-public.b64"
+          echo "$OTA_VERSION" > "$A/ota-version.txt"
+          cd android && chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease > "$RUNNER_TEMP/gradle.log" 2>&1 || { echo "Stopped: the Android build failed."; exit 1; }
+          APK=app/build/outputs/apk/release/app-release.apk
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$BT/apksigner" verify "$APK" > /dev/null 2>&1 || { echo "Stopped: APK signature did not verify."; exit 1; }
+          cp "$APK" "$RUNNER_TEMP/XT.apk"
+          echo "APK built and verified."
+
+      - name: Publish the over-the-air update
+        working-directory: source
+        run: |
+          read_key() { grep -m1 "^$1=" "$GITHUB_WORKSPACE/cf-source/private/cloudflare-deploy.env" | cut -d= -f2- | tr -d "\"'\r"; }
+          export CLOUDFLARE_API_TOKEN="$(read_key CLOUDFLARE_API_TOKEN)"
+          export CLOUDFLARE_ACCOUNT_ID="$(read_key CLOUDFLARE_ACCOUNT_ID)"
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"; echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          python3 scripts/make-update.py "$OTA_VERSION" "$RUNNER_TEMP/sign/ota-key.pem"
+          cd services/xt-updates
+          npx -y wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1 || { echo "Stopped: Cloudflare deploy failed."; exit 1; }
+          sleep 20
+          curl -fsS -o /dev/null -w "update server %{http_code}\n" https://xt-updates.noseeasauras.workers.dev/latest.json
+
+      - name: Publish the APK to a private release
+        if: env.WANT_APK == 'true'
+        run: |
+          GH_TOKEN="$TOKEN" gh release create "xt-$XT_VERSION_NAME-${GITHUB_RUN_ATTEMPT}" "$RUNNER_TEMP/XT.apk" \
+            --repo noseeasauras/XT --title "XT $XT_VERSION_NAME" --notes "XT Android app, version $XT_VERSION_NAME." > /dev/null
+          echo "APK published to the private repo's releases."
+
+      - name: Save the log privately on failure
+        if: failure()
+        run: |
+          mkdir "$RUNNER_TEMP/logpub" && cd "$RUNNER_TEMP/logpub"
+          for f in npm test cap gradle deploy; do [ -f "$RUNNER_TEMP/$f.log" ] && { echo "=== $f ==="; tail -n 300 "$RUNNER_TEMP/$f.log"; }; done > build-log.txt || true
+          git init -q -b build-log
+          git config user.name "radar-apk-builder"; git config user.email "actions@users.noreply.github.com"
+          git add . && git commit -q -m "XT build log, run ${GITHUB_RUN_NUMBER}"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/noseeasauras/XT.git" build-log > /dev/null 2>&1 || true
