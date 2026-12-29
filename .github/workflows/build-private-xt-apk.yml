@@ -114,7 +114,7 @@ jobs:
           cd services/xt-updates
           npx -y wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1 || { echo "Stopped: Cloudflare deploy failed."; exit 1; }
           sleep 20
-          curl -fsS --retry 10 --retry-delay 15 --retry-all-errors -o /dev/null -w "update server %{http_code}\n" https://xt-updates.noseeasauras.workers.dev/v3/latest.json
+          curl -fsS --retry 10 --retry-delay 15 --retry-all-errors -o /dev/null -w "update server %{http_code}\n" https://xt-updates.noseeasauras.workers.dev/v4/latest.json
 
       - name: Publish the APK to a private release
         if: env.WANT_APK == 'true'
