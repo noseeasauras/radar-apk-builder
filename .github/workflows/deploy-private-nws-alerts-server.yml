@@ -1,0 +1,74 @@
+name: Deploy private NWS Alerts Pro server
+
+# Dec 29 2026 (Jonathan): publishes the NWS Alerts Pro alert server and its over-the-air update server from the
+# PRIVATE blendedforecast repo. Same recipe as the Accurate Weather server deploy. Output stays on the runner.
+# Manual only: Actions, Deploy private NWS Alerts Pro server, Run workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Private blendedforecast branch or commit
+        required: true
+        default: nws-alerts-pro
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-nws-alerts-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out private source
+        uses: actions/checkout@v4
+        with:
+          repository: noseeasauras/blendedforecast
+          ref: ${{ inputs.source_ref }}
+          token: ${{ secrets.ACCURATEWEATHER_REPO_TOKEN || secrets.RADAR_REPO_TOKEN }}
+          path: private-source
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Test the server and bundle the app
+        working-directory: private-source/alerts-pro
+        shell: bash
+        run: |
+          (cd server && node --test test/*.mjs) > "$RUNNER_TEMP/test.log" 2>&1 || { echo "Stopped: server tests failed."; exit 1; }
+          cd app
+          npm ci --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1 || { echo "Stopped: dependency installation failed."; exit 1; }
+          npx tsc --noEmit > "$RUNNER_TEMP/tsc.log" 2>&1 || { echo "Stopped: TypeScript validation failed."; exit 1; }
+          npx expo export --platform android --output-dir dist > "$RUNNER_TEMP/export.log" 2>&1 || { echo "Stopped: the app bundle failed."; exit 1; }
+          node scripts/publish-update.mjs > "$RUNNER_TEMP/publish.log" 2>&1 || { echo "Stopped: the update files failed."; exit 1; }
+          echo "Tests and bundle passed."
+
+      - name: Deploy both Workers
+        working-directory: private-source/alerts-pro
+        shell: bash
+        run: |
+          K="$GITHUB_WORKSPACE/private-source/private/CLOUDFLARE-KEYS.md"
+          TOKEN=""; ACCT=""
+          if [ -f "$K" ]; then
+            TOKEN=$(awk -F'`' '/^[[:space:]]*-[[:space:]]*Token:/ {print $2; exit}' "$K")
+            ACCT=$(awk -F'`' '/^[[:space:]]*-[[:space:]]*Account ID:/ {print $2; exit}' "$K")
+          fi
+          [ "${#TOKEN}" -ge 32 ] || { echo "Stopped: no complete Cloudflare API token found on the Token: line in the private key file."; exit 1; }
+          [ "${#ACCT}" -eq 32 ] || { echo "Stopped: no valid Account ID found on the Account ID: line in the private key file."; exit 1; }
+          echo "::add-mask::$TOKEN"; echo "::add-mask::$ACCT"
+          echo "Cloudflare credential file parsed (token length ${#TOKEN}; account ID length ${#ACCT})."
+          for D in server app/updates-worker; do
+            if ! (cd "$D" && CLOUDFLARE_API_TOKEN="$TOKEN" CLOUDFLARE_ACCOUNT_ID="$ACCT" npx -y wrangler@4 deploy) > "$RUNNER_TEMP/wrangler.log" 2>&1; then
+              echo "Stopped: Cloudflare deploy failed for $D."; exit 1; fi
+            echo "Deployed $D."
+          done
+          sleep 20
+          curl -sS -m 20 https://nws-alerts-pro.noseeasauras.workers.dev/api/health || true
