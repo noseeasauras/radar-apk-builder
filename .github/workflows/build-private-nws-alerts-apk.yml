@@ -69,7 +69,7 @@ jobs:
           SIGN="$RUNNER_TEMP/signing"
           if ! git clone -q --depth 1 -b signing-nws-alerts-pro "$URL" "$SIGN" > /dev/null 2>&1; then
             # only make a new key when the branch truly does not exist, never because of a network slip
-            git ls-remote --exit-code --heads "$URL" signing-nws-alerts-pro > /dev/null 2>&1; RC=$?
+            RC=0; git ls-remote --exit-code --heads "$URL" signing-nws-alerts-pro > /dev/null 2>&1 || RC=$?
             [ "$RC" = "2" ] || { echo "Build stopped: could not read the signing branch."; exit 1; }
             mkdir -p "$SIGN" && cd "$SIGN"
             PASS="$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 28)"
