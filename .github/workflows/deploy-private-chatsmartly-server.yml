@@ -83,7 +83,7 @@ jobs:
           KEY="$(grep -o '"SM_REWRITE_KEY" *: *"[^"]*"' wrangler.jsonc | sed 's/.*: *"//; s/"$//')"
           [ -n "$KEY" ] || { echo "Stopped: rewrite key not found."; exit 1; }
           echo "::add-mask::$KEY"
-          for skip in 0 1 2 3; do
+          for skip in 0 1 2 3 4; do
             code=$(curl -sS -o "$RUNNER_TEMP/rw.json" -w "%{http_code}" -X POST https://chatsmartly.noseeasauras.workers.dev/api/internal/sm-rewrite -H "content-type: application/json" -H "x-sm-key: $KEY" \
               --data "{\"mode\":\"rewrite\",\"original\":\"go a head and order me the the usual usual, im running lake\",\"text\":\"\",\"version\":1,\"skip\":$skip}")
             python3 -c "import json;print('skip $skip: HTTP $code, answered by', json.load(open('$RUNNER_TEMP/rw.json')).get('model'))"
