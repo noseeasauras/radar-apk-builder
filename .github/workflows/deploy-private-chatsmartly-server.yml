@@ -74,3 +74,15 @@ jobs:
           curl -fsS -o /dev/null -w "bridge %{http_code}\n" "$U/capacitor-bridge.js?v=nov30-gps1"
           curl -fsS -o /dev/null -w "app script %{http_code}\n" "$U/app.js?v=dec04-alerts"
           curl -fsS -w "\n" "$U/api/selfcheck?fresh=1"
+
+      # Dec 31 2026: asks the Simple Messages rewrite route once and prints only which model answered.
+      - name: Check which model rewrites texts
+        working-directory: private-source
+        shell: bash
+        run: |
+          KEY="$(grep -o '"SM_REWRITE_KEY" *: *"[^"]*"' wrangler.jsonc | sed 's/.*: *"//; s/"$//')"
+          [ -n "$KEY" ] || { echo "Stopped: rewrite key not found."; exit 1; }
+          echo "::add-mask::$KEY"
+          curl -fsS -o "$RUNNER_TEMP/rw.json" -X POST https://chatsmartly.noseeasauras.workers.dev/api/internal/sm-rewrite -H "content-type: application/json" -H "x-sm-key: $KEY" \
+            --data '{"mode":"rewrite","original":"go a head and order me the the usual usual, im running lake","text":"","version":1}'
+          python3 -c "import json;print('answered by', json.load(open('$RUNNER_TEMP/rw.json')).get('model'))"
